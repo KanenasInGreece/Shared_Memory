@@ -7,6 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.9] - 2026-12-16
+
+This release changes no API and no behaviour: `API_VERSION` stays 7. It corrects the comments in one gateway module.
+
+### Changed
+- The comments in `project_promotion.py`, which moves a record with no project onto a real one, now say what the code does. They no longer describe an operator repair caller that does not exist, or call the rule for a retrospective's project undecided. They say that only facts should be promoted, and that a project rename rewrites the name stored in the promotion ledger. The unused constant `METHOD_OPERATOR` is removed.
+
 ## [1.2.8] - 2026-12-16
 
 This release does not change the API (`API_VERSION` stays 7). It removes a connection limit on chat requests that came from the HTTP library.

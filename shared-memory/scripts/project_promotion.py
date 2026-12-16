@@ -1,43 +1,24 @@
-"""One writer for the parked → real project transition (invariant P6).
+"""Promote a parked record to a real project: the only writer of that transition.
 
-A record whose project could not be established at first write is PARKED: it
-saves, searches and enriches normally, and is simply never folded as a subject
-(P5). Establishing that project later is a state transition, and this module is
-the ONLY thing allowed to perform it.
+A parked record has no established project: it saves, searches and enriches, but is
+never folded as a subject. One module owns the change because a second writer of a
+gating property can bypass the gate; callers supply only the record and the basis.
 
-WHY ONE WRITER. Two callers need the same transition — inheritance from a
-grounding judgement, and an operator-confirmed repair — and a second writer on a
-gating property is the exact shape of the laundering defect this framework has
-already shipped once: a rule keyed on a property whose second writer nobody
-enumerated. So the transition is defined here, asserted here, and recorded here,
-and the callers supply only *which* record and *on what basis*.
+Promotion is one-way: never replace a real project here, because a silent overwrite
+changes a record's meaning without anyone deciding it. Each promotion leaves a ledger
+row, and a wrong real project is repaired through the registry and
+``normalize_projects.py``.
 
-THE TRANSITION IS ONE-WAY. ``parked → real`` succeeds; ``real → real`` is
-refused. A record that already names a project has an answer, and silently
-replacing it is how a value changes meaning without anyone deciding that it
-should. The deliberate consequence is that a WRONG promotion cannot be undone
-through this path — which is why every promotion writes a ledger row carrying
-its basis, and why the callers must be conservative about what they claim to
-know. Repairing a wrong *real* project is a different act at a different
-altitude: the registry plus ``normalize_projects.py``.
+The Postgres metadata, the outbox row for the ``PROJECT_OF`` edge and the ledger row
+commit in one transaction. Never write Neo4j directly: a partial run must leave
+durable work, not half a graph.
 
-BOTH STORES, THROUGH THE OUTBOX. The Postgres metadata and the ``PROJECT_OF``
-edge are written in one transaction — the metadata directly, the edge as an
-outbox row. Never a direct Neo4j write: outbox atomicity is what makes a partial
-run leave durable work rather than half a graph.
+Promote FACTS only. A retrospective takes its project from its decision
+(decision:1071), so never promote a retrospective directly, and do not promote a
+decision without re-deriving its retrospectives in the same transaction.
 
-⚠ ONE THING THIS WRITER DELIBERATELY DOES NOT DO YET. Whether a retrospective's
-project must EQUAL its decision's is still open. If it is ratified, a
-retrospective's project becomes a DERIVED value, and this writer immediately
-becomes a second writer of it — promoting a judgement would have to re-derive
-every retrospective targeting it, or the pair silently disagrees. That cascade is
-left unwritten rather than guessed at, because a rule the code starts enforcing
-before anyone agreed it is exactly the kind of rule the next change breaks. It
-costs nothing to defer: no live record needs it — every decision in the corpus
-already resolves, so there is no parked judgement for a retrospective to trail.
-
-SERVER-SIDE ONLY. Never added to ``sync_skills.sh`` or ``shared-memory-skill/``
-— the skill is a thin HTTP client and the transition happens on the gateway.
+Server side only: never add this to ``sync_skills.sh`` or ``shared-memory-skill/``,
+because the skill is a thin HTTP client and the transition runs on the gateway.
 """
 import json
 import logging
@@ -46,24 +27,16 @@ from project_axis import SENTINEL, PROJECT_SQL
 
 log = logging.getLogger(__name__)
 
-# The method strings the shipped callers record in the ledger. Free text in the
-# schema on purpose — a new basis for a promotion should not need a migration —
-# but the ones we write ourselves are named here so they stay spelled the same
-# in the writer, the tests and any later query over the ledger.
+# The basis recorded in the ledger. Free text in the schema, so a new basis needs no
+# migration; named here so callers, tests and ledger queries spell it the same.
 METHOD_GROUNDING = "grounding_inheritance"
-METHOD_OPERATOR = "operator_confirmed"
 
 
 def is_parked(project) -> bool:
-    """Does this value fail to name a real project?
+    """Whether ``project`` names no real project.
 
-    The transition's SOURCE condition, and deliberately broader than "equals the
-    sentinel". Nothing in this corpus carried the sentinel when the writer was
-    built — every parked record was parked by ABSENCE — so a strictly
-    sentinel-only test would have been correct on paper and reached nothing at
-    all. Both absences mean the same thing to every reader: no project has been
-    established. Whitespace counts as absent for the same reason ``fold_eligible``
-    treats it so — a key that renders as nothing is an absence wearing a value.
+    Absence, blank text and the sentinel all count: a sentinel-only test would miss
+    records parked by absence.
     """
     if not isinstance(project, str):
         return True
@@ -72,14 +45,10 @@ def is_parked(project) -> bool:
 
 
 def promotion_refusal(current, target) -> str | None:
-    """Why this transition must not happen — or ``None`` when it may.
+    """Return why this transition is refused, or ``None`` when it may happen.
 
-    A single predicate rather than conditions scattered through the writer, so
-    the rule can be asserted directly instead of through the behaviour of a
-    database call. Both halves are checked: the source must be parked, and the
-    target must be a real project. Promoting *to* the sentinel is parking, not
-    promotion, and would quietly make the ledger claim a transition that did not
-    occur.
+    The current value must be parked and the target a real project: the sentinel as
+    target is parking, and the ledger would claim a promotion that did not occur.
     """
     if not is_parked(current):
         return (
@@ -98,13 +67,10 @@ def promotion_refusal(current, target) -> str | None:
 
 
 def sole_project(projects) -> str | None:
-    """The one real project a set of judgements agrees on, or ``None``.
+    """Return the one real project a fact's judgements agree on, else ``None``.
 
-    Caller 1's ambiguity guard. Two judgements naming two projects leave the
-    record parked rather than picking one: parked is visible and repairable,
-    wrong is neither. Parked values among the inputs are IGNORED rather than
-    counted as disagreement — a judgement that names no project has not
-    dissented, it has abstained.
+    Two different projects leave the record parked, which is visible and repairable;
+    a judgement with no project abstains.
     """
     real = {p.strip() for p in (projects or []) if not is_parked(p)}
     return real.pop() if len(real) == 1 else None
@@ -119,14 +85,11 @@ async def promote_record(
     actor: str,
     note: str | None = None,
 ) -> dict:
-    """Perform the transition for one record. Caller supplies the transaction.
+    """Perform the transition for one record inside the caller's transaction.
 
-    Returns ``{"promoted": bool, "reason": str|None, "from": str|None}``.
-    A refusal is a RESULT, not an exception: both callers act on many records and
-    one ineligible record must not abort a run.
-
-    The caller owns the transaction so that the metadata write, the outbox row
-    and the ledger row commit together. Nothing here commits or rolls back.
+    Returns ``{"promoted": bool, "reason": str|None, "from": str|None}``. A refusal is
+    a result, so one ineligible record does not stop a run; a database error still
+    raises. Nothing here commits or rolls back.
     """
     row = await conn.fetchrow(
         f"SELECT {PROJECT_SQL} AS project"
@@ -145,7 +108,8 @@ async def promote_record(
 
     target = target.strip()
 
-    # Always the top-level field. Resolution reads the decision blob first, and a parked record has neither, so one write covers every type.
+    # Top-level field only: PROJECT_SQL reads the decision blob first and a fact has
+    # none; a project in that blob would hide this write.
     await conn.execute(
         "UPDATE technical_docs"
         "   SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb),"
@@ -154,14 +118,17 @@ async def promote_record(
         pg_id, target,
     )
 
-    # The graph half, through the outbox. The row REPLACES the record's project
-    # edge rather than adding to it (P19) — see the worker's handler.
+    # The graph half goes through the outbox; the worker's project_of handler
+    # REPLACES the record's project edge instead of adding one.
     await conn.execute(
         "INSERT INTO neo4j_outbox (pg_id, cypher_params) VALUES ($1, $2::jsonb)",
         pg_id, json.dumps({"type": "project_of", "project": target}),
     )
 
-    # The CHECK refuses a transition that skipped promotion_refusal. `to_project` is the name on that day (migration 027); `to_project_id` still points at the project after a rename. A missing registry row fails in this same transaction.
+    # CHECKs accept only NULL or the sentinel as from_project and refuse a blank or
+    # sentinel target, even if a caller skips promotion_refusal. normalize_projects.py
+    # rewrites to_project and to_project_id on a rename; a target with no registry row
+    # fails this transaction.
     await conn.execute(
         "INSERT INTO project_promotions"
         " (pg_id, from_project, to_project, to_project_id, method, actor, note)"
@@ -169,8 +136,7 @@ async def promote_record(
         "         $4, $5, $6)",
         pg_id, current, target, method, actor, note,
     )
-    # A durable ledger row always leaves a log line — the ledger is queried when
-    # someone already suspects something, the log is what makes it noticeable.
+    # Log too: the ledger is only queried once someone already suspects a problem.
     log.info(
         "promotion: pg_id=%s %s → %r via %s by %s%s",
         pg_id, "(unresolvable)" if current is None else repr(current),
