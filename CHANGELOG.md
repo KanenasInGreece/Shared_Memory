@@ -7,6 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.8] - 2026-12-16
+
+This release does not change the API (`API_VERSION` stays 7). It removes a connection limit on chat requests that came from the HTTP library.
+
+### Fixed
+- The gateway no longer limits chat requests to 100 open connections. That limit was the HTTP library's default, shared across all backends, so a backend with a higher `max_inflight` could not reach it and extra requests waited with no log line. A backend's `max_inflight` is now its only limit, and a backend that declares none has no connection limit in the gateway.
+- Time a request spent waiting for one of those connections no longer counts against a backend's `max_wait_s`.
+
+### Notes
+- Each open chat request uses two file descriptors. The shipped service starts through `uv run`, which raises the open-file limit; a gateway started another way under a low limit can run out of descriptors.
+- A backend with no `max_inflight` now receives a burst of requests directly. If it cannot accept them all, the gateway may mark it unhealthy for a while.
+
 ## [1.2.7] - 2026-11-23
 
 This release changes no API and no behaviour: `API_VERSION` stays 7. It adds one paragraph to the README.
