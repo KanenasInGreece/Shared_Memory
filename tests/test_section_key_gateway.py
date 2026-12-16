@@ -63,6 +63,8 @@ class _ctx:
 
 
 def _request(body: dict) -> MagicMock:
+    body = dict(body)
+    body.setdefault("agent_id", "claude")
     state = {"authenticated_agent": None, "principal": None}
     req = MagicMock()
     req.json = AsyncMock(return_value=body)

@@ -66,6 +66,10 @@ class _async_ctx:
 
 def _make_request(body: dict, authenticated_agent: str | None = None,
                    principal: dict | None = None) -> MagicMock:
+    body = dict(body)
+    if ("agent_id" not in body
+            and not (isinstance(authenticated_agent, str) and authenticated_agent.strip())):
+        body["agent_id"] = "claude"
     state = {"authenticated_agent": authenticated_agent, "principal": principal}
     req = MagicMock()
     req.json = AsyncMock(return_value=body)

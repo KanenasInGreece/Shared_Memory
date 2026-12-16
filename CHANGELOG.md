@@ -7,6 +7,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.11] - 2026-12-16
+
+`API_VERSION` stays 7. The gateway no longer fills in a value nobody gave when storing it would look like information.
+
+### Changed
+- `POST /memory/save` and `POST /memory/retrospective` return HTTP 400 when there is no token identity and no non-blank `agent_id`. Before, the record was stored as written by "unknown". The shipped clients always send `agent_id`; if you set `AGENT_ID` to an empty string, unset it.
+- `metadata.source` on a save must be a non-blank string.
+- A queued decision with no decider or no project is marked failed in the outbox instead of creating a person or project named "unknown". It shows in the outbox's `failed` count.
+- A queued record with no source or fact kind leaves those graph properties unset instead of writing "coordinator" or "observation". Replaying such an old row also removes those filled-in values.
+
+### Fixed
+- A decision filed under `general_discussion` is now written to the graph, without a project node. Before, its graph write failed.
+- An insight takes its project only from source records with a real project, ignores an old "unknown" project, and stores an empty project when no record has one. A new covering insight can now replace one stored as "unknown".
+- `general_discussion` with surrounding spaces no longer counts as a project name in the graph.
+
 ## [1.2.10] - 2026-12-16
 
 This release changes no API and no behaviour: `API_VERSION` stays 7. It corrects and shortens the comments in one gateway module and documents one `.env.example` setting.

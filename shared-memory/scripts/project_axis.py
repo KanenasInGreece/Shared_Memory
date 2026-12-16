@@ -210,11 +210,13 @@ def unconfirmed_confusables(near, confirmed) -> list:
 def project_for_graph(metadata):
     """Return the project a ``:Project`` node may be made from, else ``None``.
 
-    The exact sentinel is excluded: as a node it would count as a project in the insight
-    gate's two-project rule.
+    The sentinel is excluded, surrounding space ignored: as a node it would count as a
+    project in the insight gate's two-project rule.
     """
     project = resolve_project(metadata)
-    return None if project == SENTINEL else project
+    if not isinstance(project, str) or project.strip() == SENTINEL:
+        return None
+    return project
 
 
 def project_merge_cypher(project_id, var: str = "p", name_param: str = "$project") -> str:
