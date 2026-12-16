@@ -55,6 +55,8 @@ class _async_ctx:
 
 
 def _make_request(body: dict) -> MagicMock:
+    body = dict(body)
+    body.setdefault("agent_id", "claude")
     req = MagicMock()
     req.json = AsyncMock(return_value=body)
     req.rel_url.query.get = MagicMock(return_value=None)

@@ -138,7 +138,7 @@ def _short(value: Any, cap: int = 200) -> str:
 
 
 # FRAMEWORK_VERSION is the build string and may drift.
-FRAMEWORK_VERSION = "1.2.10"
+FRAMEWORK_VERSION = "1.2.11"
 # API_VERSION is the wire contract; bump only when shape, auth, routes, or a monitor
 # contract change breaks older clients. v6: entries carry text, text_is, full_record.
 API_VERSION = 7
@@ -4698,7 +4698,7 @@ class MemoryCoordinator:
             # Standard Fact + Entity MERGE — all writes in one round-trip so they
             # succeed or fail atomically. MERGE is idempotent — safe to retry.
             source_ref = params.get("source_ref") or None
-            fact_kind = params.get("fact_kind") or "observation"
+            fact_kind = params.get("fact_kind")
             project_id = await self._project_identity(params.get("project"))
             domain_ids = await self._domain_identities(
                 pg_id, project_id, params.get("domains"))
@@ -4740,7 +4740,7 @@ class MemoryCoordinator:
                     f" MERGE (e:{ONT.entity} {{name: ename}})"
                     f" MERGE (f)-[:{ONT.entity_link}]->(e)",
                     pg_id=pg_id,
-                    source=params.get("source", "coordinator"),
+                    source=params.get("source"),
                     person=params.get("person") or "",
                     project=params.get("project") or "",
                     project_id=project_id,
@@ -5300,7 +5300,10 @@ class MemoryCoordinator:
         """
         Materialise a Decision node and its PROV-O edges in Neo4j.
 
-        Creates: Decision, Human (decided_by), Project, AIAgent(s) (assisted_by).
+        Writes the Decision, its Human, grounding, and assisted_by agents.
+        A :Project node and its edge are written only for a real project.
+        A missing decider or project fails the row and writes nothing.
+        The sentinel writes no project and no sections.
         FOREACH handles empty lists so the query is safe regardless of whether
         assisted_by is set. All writes in one session — atomic on transient
         failures (MERGE is idempotent).
@@ -5312,12 +5315,39 @@ class MemoryCoordinator:
         facts, never a second free-text vocabulary minted alongside it.
         """
         decision = params.get("decision", {})
+        if not isinstance(decision, dict):
+            decision = {}
         grounded = params.get("grounded") or []
         grounded_in_flat = params.get("grounded_in", [])
-        project_id = await self._project_identity(decision.get("project"))
-        # A decision asserts its own sections, the same way it asserts its project. It inherits what it is about, not where it belongs.
-        domain_ids = await self._domain_identities(
-            pg_id, project_id, params.get("domains"))
+        missing = [
+            name for name in ("decided_by", "project")
+            if not isinstance(decision.get(name), str) or not decision[name].strip()
+        ]
+        if missing:
+            log.error(
+                "outbox: decision pg_id=%d missing %s — marking failed; "
+                "a retry cannot supply a value",
+                pg_id, ", ".join(missing),
+            )
+            await self._fail_outbox_immediately(outbox_id)
+            return
+        # The sentinel is not a project. Decide it before identity lookup: the registry excludes the name, so the lookup would fail the row.
+        sentinel = decision["project"].strip() == SENTINEL
+        if sentinel:
+            project_id = None
+            domain_ids = []
+        else:
+            project_id = await self._project_identity(decision.get("project"))
+            # A decision asserts its own sections, the same way it asserts its project. It inherits what it is about, not where it belongs.
+            domain_ids = await self._domain_identities(
+                pg_id, project_id, params.get("domains"))
+        project_clause = ""
+        if not sentinel:
+            project_clause = (
+                f" WITH d"
+                f" {project_merge_cypher(project_id)}"
+                f" MERGE (d)-[:{ONT.project_of}]->(p)"
+            )
         async with self._neo4j.session() as session:
             merge_result = await session.run(
                 f"OPTIONAL MATCH (existing:{self._SPINE}) WHERE existing.pg_id = $pg_id"
@@ -5331,9 +5361,7 @@ class MemoryCoordinator:
                 f" WITH d"
                 f" MERGE (h:{ONT.human} {{name: $decided_by}})"
                 f" MERGE (d)-[:{ONT.was_attributed_to}]->(h)"
-                f" WITH d"
-                f" {project_merge_cypher(project_id)}"
-                f" MERGE (d)-[:{ONT.project_of}]->(p)"
+                f"{project_clause}"
                 # Bind the Domain as dm because d is the Decision. Re-merge the project inside FOREACH: a variable bound outside it cannot be a MERGE target.
                 + (
                     f" WITH d"
@@ -5354,9 +5382,9 @@ class MemoryCoordinator:
                 title=decision.get("title") or "",
                 rationale=decision.get("rationale", ""),
                 date=decision.get("date", ""),
-                source=params.get("source", "coordinator"),
-                decided_by=decision.get("decided_by", "unknown"),
-                project=decision.get("project", "unknown"),
+                source=params.get("source"),
+                decided_by=decision.get("decided_by"),
+                project=decision.get("project"),
                 project_id=project_id,
                 domains=domain_ids,
                 assisted_by=decision.get("assisted_by", []),
@@ -5436,8 +5464,8 @@ class MemoryCoordinator:
                     pg_id=pg_id,
                     rating=retro.get("rating", ""),
                     date=retro.get("date", ""),
-                    source=params.get("source", "coordinator"),
-                    fact_kind=params.get("fact_kind") or "observation",
+                    source=params.get("source"),
+                    fact_kind=params.get("fact_kind"),
                     **({"source_ref": source_ref} if source_ref else {}),
                 )
                 if not await self._outbox_write_landed(merge_result):
@@ -7587,7 +7615,7 @@ class MemoryCoordinator:
         deadline = encoder_deadline(arrived, body.get("wait_s"))
         content    = body.get("content", "")
         metadata   = _coerce_jsonb_obj(body.get("metadata", {}))
-        agent_id   = body.get("agent_id", "unknown")
+        agent_id   = body.get("agent_id")
         vis_res = _validate_visibility_and_scope(body)
         if isinstance(vis_res, web.Response):
             return vis_res
@@ -7669,7 +7697,8 @@ class MemoryCoordinator:
                 },
                 status=400,
             )
-        if not metadata.get("source"):
+        source = metadata.get("source")
+        if not isinstance(source, str) or not source.strip():
             return web.json_response(
                 {
                     "status": "error",
@@ -7929,6 +7958,19 @@ class MemoryCoordinator:
                 self._count_refusal(conflict)
                 return web.json_response(conflict, status=409)
 
+        # agent_id owns visibility=private. Refuse before the registry write and the embedding call.
+        if not isinstance(agent_id, str) or not agent_id.strip():
+            return web.json_response(
+                {
+                    "status": "error",
+                    "message": (
+                        "agent_id is required. Send agent_id (the shipped clients "
+                        "take it from AGENT_ID, which must not be empty)."
+                    ),
+                },
+                status=400,
+            )
+
         # decision:1413: registry rows are written after every 400 and the 409, and before the mint. A refused save must not leave a project or domain row.
         try:
             await self._commit_axis_registrations(axis_report, agent_id, metadata)
@@ -8079,7 +8121,7 @@ class MemoryCoordinator:
                         # Outbox row for this fact, in the same transaction. The outbox worker drains it.
                         outbox_params = {
                                 "content_snippet": content[:200],
-                                "source": metadata.get("source", "coordinator"),
+                                "source": metadata.get("source"),
                                 # A judgement carries no entities, so the key is omitted rather than sent empty.
                                 **({} if is_judgement_type(metadata.get("type"))
                                    else {"entities": entities}),
@@ -8537,7 +8579,8 @@ class MemoryCoordinator:
         notes    = body.get("notes", "")
         date     = body.get("date") or datetime.now().date().isoformat()
         # Verified token identity over the client's script-name default ("memory_bridge").
-        agent_id = request.get("authenticated_agent") or body.get("agent_id", "unknown")
+        auth_agent = request.get("authenticated_agent")
+        agent_id = auth_agent if isinstance(auth_agent, str) and auth_agent.strip() else body.get("agent_id")
 
         if isinstance(pg_id, bool) or not isinstance(pg_id, int) or not rating or not notes:
             return web.json_response(
@@ -8628,6 +8671,18 @@ class MemoryCoordinator:
             return web.json_response(judgement_error, status=400)
         metadata.pop("new_entities", None)
         entities_rewritten = None
+
+        if not isinstance(agent_id, str) or not agent_id.strip():
+            return web.json_response(
+                {
+                    "status": "error",
+                    "message": (
+                        "agent_id is required. Send agent_id (the shipped clients "
+                        "take it from AGENT_ID, which must not be empty)."
+                    ),
+                },
+                status=400,
+            )
 
         # No save without a vector. The hash includes the target, so the same notes on two decisions stay two records.
         content_hash = hashlib.sha256(

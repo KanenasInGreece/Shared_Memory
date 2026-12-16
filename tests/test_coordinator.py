@@ -51,6 +51,11 @@ def _make_request(body: dict, authenticated_agent: str | None = None,
         SO_PEERCRED). Key-specific so .get('principal') doesn't collide with
         .get('authenticated_agent'). Defaults to None (e.g. TCP transport).
     """
+    body = dict(body)
+    # The gateway refuses a save or retrospective with no agent identity.
+    if ("agent_id" not in body
+            and not (isinstance(authenticated_agent, str) and authenticated_agent.strip())):
+        body["agent_id"] = "claude"
     state = {"authenticated_agent": authenticated_agent, "principal": principal}
     req = MagicMock()
     req.json = AsyncMock(return_value=body)

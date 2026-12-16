@@ -1003,16 +1003,14 @@ class _AsyncCtx:
 
 
 def _make_request(body: dict) -> MagicMock:
-    """handle_save reads `agent_id` from the TOP-LEVEL body (falling back to
-    "unknown"), separately from `metadata.source` — auto-fill it from
-    `metadata.source` when the caller didn't set one explicitly, so a test
-    asserting a mint's attribution doesn't have to know that plumbing
-    detail to get a non-"unknown" agent_id."""
+    """handle_save reads `agent_id` from the TOP-LEVEL body, separately from
+    `metadata.source`. The gateway refuses a missing identity, so fill it from
+    `metadata.source` when the caller didn't set one, else send 'claude'."""
     body = dict(body)
     if "agent_id" not in body:
         md = body.get("metadata") or {}
-        if isinstance(md, dict) and md.get("source"):
-            body["agent_id"] = md["source"]
+        source = md.get("source") if isinstance(md, dict) else None
+        body["agent_id"] = source if isinstance(source, str) and source.strip() else "claude"
     req = MagicMock()
     req.json = AsyncMock(return_value=body)
     req.rel_url.query.get = MagicMock(return_value=None)

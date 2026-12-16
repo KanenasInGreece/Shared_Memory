@@ -1662,7 +1662,10 @@ def supersede_covered_summaries(conn, summary_id, src_ids, level=None, kind="the
             if level is not None and old_level != level:
                 continue
             # Empty is its own value. A missing section must not match a named one.
-            if project is not None and (project or "") != (old_project or ""):
+            # A legacy insight stored the placeholder project "unknown"; any covering insight may supersede it.
+            if (project is not None
+                    and not (kind == "insight" and (old_project or "") == "unknown")
+                    and (project or "") != (old_project or "")):
                 continue
             if domain is not None and (domain or "") != (old_domain or ""):
                 continue
@@ -4518,8 +4521,8 @@ class ConsolidationDaemon:
         domains_all: set = set()
         entities_all: set = set()
         for pg_id, content, row_project, rtype, meta in rows:
-            row_project = row_project or "unknown"
-            seen_projects[row_project] = seen_projects.get(row_project, 0) + 1
+            if fold_eligible(row_project):
+                seen_projects[row_project] = seen_projects.get(row_project, 0) + 1
             meta = meta if isinstance(meta, dict) else {}
             domains_all.update(resolve_domains(meta))
             entities_all.update(
@@ -4527,6 +4530,9 @@ class ConsolidationDaemon:
                 if isinstance(e, str) and e.strip()
             )
 
+        # A stored project of "unknown" is the old placeholder; derive it from the members.
+        if project == "unknown":
+            project = None
         resolved_project = project or (
             max(seen_projects, key=seen_projects.get) if seen_projects else "")
         domains = sorted(domains_all)
