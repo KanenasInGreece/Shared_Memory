@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.10] - 2026-12-16
+
+This release changes no API and no behaviour: `API_VERSION` stays 7. It corrects and shortens the comments in one gateway module and documents one `.env.example` setting.
+
+### Changed
+- The comments in `project_axis.py`, which reads, checks and writes a record's project, now say what the code does. They no longer call the SQL copy of the name-key rule a functional index (it fills a stored column that must be unique, through a trigger), or claim that reading a project in SQL and in Python skips the same values.
+- The `PROJECT_CONFUSABLE_SIMILARITY` entry in `shared-memory/.env.example` now says what the value does, its similarity scale (0 to 1, not range-checked) and which file reads it.
+
 ## [1.2.9] - 2026-12-16
 
 This release changes no API and no behaviour: `API_VERSION` stays 7. It corrects the comments in one gateway module.
