@@ -1404,10 +1404,11 @@ class AsyncHiveMindProxy:
         )
         # The LLM walk opens a fresh connection per call so a stale pooled socket cannot
         # look like a lost connection. No connect timeout (ClientTimeout(total=None)): the
-        # operating system decides. No connection limit is passed either, so aiohttp's
-        # default cap of 100 open connections applies to all backends together.
+        # operating system decides. No connection limit is set (limit=0): a backend's
+        # max_inflight, when set, is its cap, and a library cap would silently queue
+        # requests below it.
         self.llm_session = ClientSession(
-            connector=TCPConnector(force_close=True),
+            connector=TCPConnector(force_close=True, limit=0),
             timeout=ClientTimeout(total=None),
             auto_decompress=False,
             trust_env=False,
