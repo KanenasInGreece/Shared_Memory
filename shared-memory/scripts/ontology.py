@@ -1,7 +1,6 @@
 import os
 import re
 from dataclasses import dataclass
-from urllib.parse import urlparse
 
 _VALID_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -103,14 +102,20 @@ def _load() -> OntologyConfig:
     for path in candidates:
         try:
             with open(path) as f:
-                data = yaml.safe_load(f) or {}
+                # None is an empty or comment-only file. A falsy list, number,
+                # bool or string is not a mapping and must not become {}.
+                data = yaml.safe_load(f)
             break
         except FileNotFoundError:
             continue
     if data is None:
         return cfg
-    labels = data.get("labels", {})
-    cons = data.get("consolidation", {})
+    if not isinstance(data, dict):
+        raise ValueError(
+            f"ontology.yaml is not a mapping, got {type(data).__name__}"
+        )
+    labels = _mapping("labels", data.get("labels", {}))
+    cons = _mapping("consolidation", data.get("consolidation", {}))
     # DOMAIN entity sub-labels (configurable)
     cfg.component = labels.get("component", cfg.component)
     cfg.system = labels.get("system", cfg.system)
@@ -125,6 +130,17 @@ def _load() -> OntologyConfig:
     return cfg
 
 
+def _mapping(name: str, value):
+    """A missing or null section is empty. Any other non-mapping is named and refused."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(
+            f"ontology.yaml: {name} is not a mapping, got {type(value).__name__}"
+        )
+    return value
+
+
 def _positive_int(key: str, value) -> int:
     """A consolidation threshold must be a YAML integer of at least 1; a float
     would be truncated, a bool is not a count, and the message names the key."""
@@ -136,9 +152,15 @@ def _positive_int(key: str, value) -> int:
 
 
 def _validate(cfg: OntologyConfig) -> OntologyConfig:
-    """Reject label/relationship names that could inject Cypher when interpolated."""
+    """Refuse a non-identifier before it is interpolated into Cypher.
+
+    The two thresholds are counts, checked in _load. Every other field must be
+    a string matching the identifier pattern; a null or a number is named and refused.
+    """
     for field, val in vars(cfg).items():
-        if isinstance(val, str) and not _VALID_IDENTIFIER.match(val):
+        if field in ("density_threshold", "insight_threshold"):
+            continue
+        if not isinstance(val, str) or not _VALID_IDENTIFIER.match(val):
             raise ValueError(
                 f"ontology.yaml: {field}={val!r} is not a valid Cypher identifier "
                 "(must match [A-Za-z_][A-Za-z0-9_]*)"
@@ -149,11 +171,27 @@ def _validate(cfg: OntologyConfig) -> OntologyConfig:
 ONT = _validate(_load())
 
 
+def _entity_name_min_len(raw: str) -> int:
+    """The configured minimum, or 2 when the variable is unset. A blank is unset.
+
+    A non-integer names MIN_ENTITY_NAME_LEN and the value. A number below 1 is kept.
+    """
+    if isinstance(raw, str) and raw.strip() == "":
+        return 2
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"MIN_ENTITY_NAME_LEN must be an integer, got {raw!r}"
+        ) from None
+
+
 # Inbound name gate. Leaked ids, booleans, and schema words must not become Entity nodes. This is not a casing pass; aliases unify case variants.
 
 # Minimum entity-name length after stripping. Env-tunable. Default 2 keeps useful
 # short abbreviations ("uv", "VM", "ER") while dropping single-character noise.
-MIN_ENTITY_NAME_LEN: int = int(os.environ.get("MIN_ENTITY_NAME_LEN", "2"))
+MIN_ENTITY_NAME_LEN: int = _entity_name_min_len(
+    os.environ.get("MIN_ENTITY_NAME_LEN", "2"))
 
 # Lowercased tokens that must never become Entity nodes.
 _ENTITY_NOISE_NAMES: frozenset[str] = frozenset({
@@ -257,12 +295,7 @@ def sanitize_entity_names(raw_names: object) -> list[str]:
     return out
 
 
-# An :Entity counts as referenced only if it has at least one incoming live MENTIONS edge (decision:890).
-GENUINELY_REFERENCED_ENTITY_RULE = (
-    "requires >=1 incoming, non-superseded MENTIONS edge — see ontology.py's "
-    "GENUINELY_REFERENCED_ENTITY_RULE docstring (decision 890) before changing "
-    "how any :Entity consumer decides candidacy for alias/duplicate resolution"
-)
+# An :Entity counts as referenced only with at least one incoming, non-superseded MENTIONS edge (decision:890).
 
 
 # Soft evidential weight derived from source_ref, not a spine label (decision 552). The floor is discussion; observation is a deliberate qualifier, so an unmarked fact is not weighted as evidence.
@@ -318,21 +351,96 @@ def fact_kind_from_source_ref(source_ref: object) -> str:
     return "researched"
 
 
-def origin_location(source_ref: object) -> str:
-    """The human-citable ORIGIN locus of a fact, derived from its source_ref
-    (decision 916). Pure, deterministic — follows
-    fact_kind_from_source_ref's cases, except that a database URI is cut at its first
-    '#' or '@' like a path. Returns WHERE the knowledge came from so a
-    fold can cite it ("measured from coordinator.py"). Empty string when there is
-    no citable EXTERNAL locus — the two conversational kinds are the conversation
-    itself, which the kind already conveys:
+# password=/token= is cut. A schemeless user:secret@host is not cited.
+# A URI cites nothing when @ shares the locus with whitespace, or when the
+# password's end cannot be told. An @ in the tail is a locator only for a
+# plain web host or a local file.
+_SECRET_ASSIGN_RE = re.compile(
+    r"(?i)(?:password|passwd|pwd|token|secret|api_?key)\s*="
+)
+_URI_SCHEME_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+._-]*)://")
+_TIME_LOCATOR_RE = re.compile(r"^([^@\s]*)@\d{1,2}(?::\d{2})+\]?$")   # video@00:04
 
-      none / empty          → ''            (the floor — kind='discussion' says it)
-      'discussion_context'  → ''            (same, stated explicitly)
-      'observation_context' → ''            (reasoned in-discussion; nothing external to cite)
-      'live:neo4j/census'   → 'neo4j/census' (the live locus, prefix stripped)
-      http(s):// URL        → the domain    ('arxiv.org')
-      code / test / doc path→ the path, sub-document locator (#L10, @00:04) stripped
+
+def _until(text: str, stops: str) -> str:
+    cut = len(text)
+    for ch in stops:
+        i = text.find(ch)
+        if i != -1 and i < cut:
+            cut = i
+    return text[:cut]
+
+
+def _cut_assignment(text: str) -> str:
+    """Cut at the first password=/token=... assignment and rstrip " ?&,;"."""
+    found = _SECRET_ASSIGN_RE.search(text)
+    if found is None:
+        return text
+    return text[:found.start()].rstrip(" ?&,;")
+
+
+def _citable_locus(locus: str, had_live: bool, original: str) -> str:
+    """Credential-free citation. Empty when a password's end cannot be told."""
+    at = "@" in locus
+    spaced = any(c.isspace() for c in locus)
+    if "://" not in locus:
+        if at:
+            if spaced or locus.count("@") != 1:
+                return ""
+            before = locus.split("@", 1)[0]
+            if ":" in before and not _TIME_LOCATOR_RE.match(locus):
+                return ""
+        cut = _cut_assignment(locus)
+        if cut != locus and not cut:
+            return ""
+        locus = cut
+        if had_live:
+            return locus or original
+        return locus.split("#", 1)[0].split("@", 1)[0].strip()
+    scheme_match = _URI_SCHEME_RE.match(locus)
+    if scheme_match is None:
+        return ""
+    if at and spaced:
+        return ""
+    scheme = scheme_match.group(1)
+    rest = locus[scheme_match.end():]
+    authority = _until(rest, "/?#")
+    tail = rest[len(authority):]
+    web = scheme.lower() in ("http", "https")
+    if "@" in authority:
+        if rest.count("@") != 1:
+            return ""
+        host = authority.split("@")[1]
+        path = _until(tail, "?#")
+    elif "@" in tail:
+        plain_web = (
+            web
+            and ":" not in authority
+            and ("." in authority or authority.lower() == "localhost")
+        )
+        local_file = scheme.lower() == "file" and not authority
+        if not (plain_web or local_file):
+            return ""
+        host = authority
+        path = _until(tail, "@?#")
+    else:
+        host = authority
+        path = _until(tail, "?#")
+    if web and not had_live:
+        result = host
+    else:
+        result = f"{scheme}://{host}{path}"
+    return _cut_assignment(result)
+
+
+def origin_location(source_ref: object) -> str:
+    """Citable ORIGIN locus from source_ref (decision 916: where a fold cites).
+
+    Pure: empty, discussion, and observation cite nothing. A leading live: is
+    dropped. Without a scheme, a live reading that remains citable is returned
+    whole, so its @ stays; any other path drops a # or @ locator. A credential
+    assignment is cut. user:secret@host cites nothing, and so does a URI that
+    cannot tell where a password ends. The stored source_ref is unchanged.
     """
     if not isinstance(source_ref, str) or not source_ref.strip():
         return ""
@@ -340,14 +448,9 @@ def origin_location(source_ref: object) -> str:
     low = s.lower()
     if low in (DISCUSSION_CONTEXT, OBSERVATION_CONTEXT):
         return ""
-    if low.startswith(LIVE_PREFIX):
-        # The locus is what was read, not the marker: "live:neo4j/entity-census"
-        # cites as "neo4j/entity-census".
-        return s[len(LIVE_PREFIX):].strip() or s
-    if low.startswith(("http://", "https://")):
-        netloc = urlparse(s).netloc
-        return netloc or s
-    return s.split("#", 1)[0].split("@", 1)[0].strip()
+    had_live = low.startswith(LIVE_PREFIX)
+    locus = s[len(LIVE_PREFIX):].strip() if had_live else s
+    return _citable_locus(locus, had_live, s)
 
 
 # A missing type must not mint a stub under the wrong label. That left the real Decision or Retrospective node unlinked.

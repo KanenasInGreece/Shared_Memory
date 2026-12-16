@@ -7,6 +7,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.13] - 2026-12-16
+
+`API_VERSION` stays 7. This release fixes defects in the ontology module and a one-time backfill script.
+
+### Security
+- Cited origins in folded summaries now leave out credentials from URLs, connection strings and key-value pairs, or leave out the origin when it is unclear where a credential ends. The stored `source_ref` is unchanged and other forms may still appear, so never put credentials in it.
+
+### Fixed
+- An empty `labels:` or `consolidation:` section in `ontology.yaml` now uses the defaults instead of stopping the gateway with an unclear error.
+- A label in `ontology.yaml` with no value, or one that is not text, is now refused at start.
+- A `MIN_ENTITY_NAME_LEN` that is not a whole number is refused with a message that names it; a blank one counts as unset.
+- `backfill_project_of.py` no longer queues facts filed under `general_discussion`, which could only fail.
+
 ## [1.2.12] - 2026-12-16
 
 This release changes no API and no behaviour: `API_VERSION` stays 7. It corrects comments in the ontology module and removes a matching quote in `coordinator.py`.
