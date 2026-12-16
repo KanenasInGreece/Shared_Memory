@@ -85,7 +85,7 @@ def gateway_handles_project_of(parsed) -> bool:
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ontology import ONT  # noqa: E402
-from project_axis import PROJECT_SQL  # noqa: E402
+from project_axis import PROJECT_SQL, SENTINEL  # noqa: E402
 import secure_env  # noqa: E402
 
 
@@ -167,16 +167,24 @@ def main() -> int:
         resolved = resolve(conn, ids)
         pending = already_queued(conn, ids)
 
+        # The parked sentinel has no projects-registry row, so it is not a
+        # target. An id that is also already queued is counted here only.
+        parked = [p for p, v in resolved.items()
+                  if isinstance(v, str) and v.strip() == SENTINEL]
+        parked_ids = set(parked)
         targets = {p: v for p, v in resolved.items()
-                   if isinstance(v, str) and v.strip() and p not in pending}
+                   if isinstance(v, str) and v.strip() and v.strip() != SENTINEL
+                   and p not in pending}
         unresolvable = [p for p, v in resolved.items()
                         if not (isinstance(v, str) and v.strip())]
+        queued = pending - parked_ids
         missing = [p for p in ids if p not in resolved]
 
         print(f"Facts with no {ONT.project_of} edge : {len(ids) + no_pg_id}")
         print(f"  carrying no pg_id (inert)        : {no_pg_id}")
         print(f"  absent from Postgres             : {len(missing)}")
-        print(f"  already queued for repair        : {len(pending)}")
+        print(f"  already queued for repair        : {len(queued)}")
+        print(f"  parked ({SENTINEL})              : {len(parked)}")
         print(f"  no resolvable project (left for the repair path): {len(unresolvable)}")
         print(f"  TO BACKFILL                      : {len(targets)}")
         by_project: dict[str, int] = {}

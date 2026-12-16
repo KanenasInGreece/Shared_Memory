@@ -138,7 +138,7 @@ def _short(value: Any, cap: int = 200) -> str:
 
 
 # FRAMEWORK_VERSION is the build string and may drift.
-FRAMEWORK_VERSION = "1.2.12"
+FRAMEWORK_VERSION = "1.2.13"
 # API_VERSION is the wire contract; bump only when shape, auth, routes, or a monitor
 # contract change breaks older clients. v6: entries carry text, text_is, full_record.
 API_VERSION = 7
@@ -12555,10 +12555,10 @@ class MemoryCoordinator:
               (mostly REM-typed-edge targets). A coverage/fragmentation proxy, NOT
               dead refs.
           singleton_entities — mentioned by exactly one live fact (fragmentation proxy)
-          genuinely_referenced_entities — entities meeting ontology.py's
-              GENUINELY_REFERENCED_ENTITY_RULE (>=1 non-superseded MENTIONS edge,
-              decision 890): the population alias/duplicate-resolution work should
-              be measured against, NOT entities_total — entities_total also
+          genuinely_referenced_entities — entities with at least one incoming,
+              non-superseded MENTIONS edge (decision:890): the population
+              alias/duplicate-resolution work should be measured against, NOT
+              entities_total — entities_total also
               includes Decision provenance-text nodes (CONSIDERED/REJECTED/
               UNDER_CONDITIONS/PRODUCES_INSIGHT targets), which alias coverage %
               was previously silently diluted by (~54% of entities_total on this
