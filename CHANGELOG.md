@@ -7,6 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.12] - 2026-12-16
+
+This release changes no API and no behaviour: `API_VERSION` stays 7. It corrects comments in the ontology module and removes a matching quote in `coordinator.py`.
+
+### Changed
+- The comments in `ontology.py`, which defines the graph's labels and relations and checks entity names, now match the code. For example, they now state that saving facts runs the entity-name check and that the coordinator writes the grounding relations.
+
 ## [1.2.11] - 2026-12-16
 
 `API_VERSION` stays 7. The gateway no longer fills in a value nobody gave when storing it would look like information.

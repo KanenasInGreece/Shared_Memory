@@ -138,7 +138,7 @@ def _short(value: Any, cap: int = 200) -> str:
 
 
 # FRAMEWORK_VERSION is the build string and may drift.
-FRAMEWORK_VERSION = "1.2.11"
+FRAMEWORK_VERSION = "1.2.12"
 # API_VERSION is the wire contract; bump only when shape, auth, routes, or a monitor
 # contract change breaks older clients. v6: entries carry text, text_is, full_record.
 API_VERSION = 7
@@ -6809,8 +6809,7 @@ class MemoryCoordinator:
 
         Names `sanitize_entity_name` rejects (noise — never a candidate)
         resolve to themselves here, unchanged: verbatim, exactly as Tier 1
-        has always stored them (`sanitize_entity_name`'s own contract —
-        "governs what reaches the GRAPH, never what is stored").
+        has always stored them.
         """
         if not resolved:
             return

@@ -20,7 +20,7 @@ class OntologyConfig:
     community_summary: str = "CommunitySummary"
     reasoning_trace: str = "ReasoningTrace"
     reasoning_step: str = "ReasoningStep"
-    # Node labels — provenance (Phase A)
+    # Node labels — provenance
     decision: str = "Decision"
     human: str = "Human"
     ai_agent: str = "AIAgent"
@@ -43,7 +43,7 @@ class OntologyConfig:
     aliases: str = "ALIASES"
     summarized_by: str = "SUMMARIZED_BY"
     reasoning_next: str = "NEXT_STEP"
-    # Relationship types — provenance (Phase A)
+    # Relationship types — provenance
     was_attributed_to: str = "WAS_ATTRIBUTED_TO"
     was_assisted_by: str = "WAS_ASSISTED_BY"
     was_generated_by: str = "WAS_GENERATED_BY"
@@ -57,7 +57,9 @@ class OntologyConfig:
     informed_by: str = "INFORMED_BY"
     had_outcome: str = "HAD_OUTCOME"
     grounded_in: str = "GROUNDED_IN"  # judgement → fact (decision:550)
-    # Spine names kept for compliance; REM writes none of these edges (decision:1664).
+    # PRODUCES_INSIGHT is compliance only. The next three are grounding roles:
+    # the coordinator writes them and the walks read them (decision:582).
+    # REM writes none of these edges (decision:1664).
     produces_insight: str = "PRODUCES_INSIGHT"
     under_conditions: str = "UNDER_CONDITIONS"
     considered: str = "CONSIDERED"
@@ -72,21 +74,21 @@ class OntologyConfig:
     configures: str = "CONFIGURES"   # controls / parametrises / governs
     describes: str = "DESCRIBES"     # documents / specifies (Document→X)
     validates: str = "VALIDATES"     # quality-gate / test / telemetry validates X
-    # Lowered from 5 to 3 because the gate now counts grounded facts per (project, domain), which is sparser than the old entity hubs.
+    # Minimum grounded facts in one (project, domain) group before a thematic
+    # synthesis. 3 because that axis is sparser than a single entity.
     density_threshold: int = 3
     insight_threshold: int = 2
 
 
 def _load() -> OntologyConfig:
-    """Build the ontology config. The SPINE (framework identity — Fact / Decision /
-    CommunitySummary / Insight, provenance, alias, grounding, and every relation the
-    consolidation dream cycle depends on) is HARDCODED via the dataclass defaults and
-    is NEVER read from the config file (decision 550). Only the DOMAIN layer — entity
-    sub-labels — plus framework consolidation tuning is read from ontology.yaml's
-    `labels:` and `consolidation:` sections; there is no `relationships:` section —
-    typed Entity→Entity relationship names are code-pinned like every other
-    relationship type. Spine keys present in the file are ignored: the file cannot
-    rename or redefine the framework, only extend the domain vocabulary."""
+    """Build the ontology config from the code defaults plus ontology.yaml.
+
+    The spine (record, provenance and grounding labels and relations) is fixed in
+    code (decision:550): spine keys in the file are ignored. The file sets only the
+    entity sub-labels (`labels:`), the density threshold and the insight census rank
+    (`consolidation:`); it cannot rename or redefine the framework and has no
+    relationship section.
+    """
     cfg = OntologyConfig()  # all spine + domain defaults; spine is fixed from here on
     # shared-memory/ontology.yaml, then a repo-root fallback for old checkouts. SMEM_ONTOLOGY_PATH overrides both.
     _here = os.path.dirname(__file__)
@@ -191,10 +193,11 @@ def sanitize_entity_name(raw: object) -> str | None:
     _AXIS_DECLARATION_RE). Internal whitespace is collapsed to a single space;
     casing is preserved.
 
-    ⚠ This gate governs what reaches the GRAPH, never what is stored. Its callers
-    are the outbox→graph projection and REM's proposal gate; the Postgres write
-    path does not run it, so a rejected name stays verbatim in the record's
-    metadata (Tier 1 pristine) and remains searchable there.
+    The coordinator runs it at save ingress (facts) and at the outbox graph write.
+    When a save passes ingress, each accepted name is stored in this cleaned form or
+    the vocabulary spelling it resolves to; ingress refuses reserved names
+    (`reserved_entity_name_reason`). Other rejects in `entities` stay verbatim in the
+    record's metadata, searchable there, and never reach the graph.
     """
     if not isinstance(raw, str):
         return None
@@ -213,33 +216,20 @@ def sanitize_entity_name(raw: object) -> str | None:
 
 
 def reserved_entity_name_reason(raw: object) -> str | None:
-    """Why this name is RESERVED and can never be an entity — or None. Pure.
+    """Return why this name is reserved and can never be an entity, else ``None``. Pure.
 
-    The subset of `sanitize_entity_name`'s rejections that are about what the
-    name MEANS rather than about its shape:
+    Reserved means the name's meaning collides with the ontology: a schema word or
+    content-free placeholder (`_ENTITY_NOISE_NAMES`), or an axis declaration
+    (`Project: …`, `Domain: …`). Ingress refuses these with a 400, so the caller is
+    asked what they meant.
 
-      * a schema word — a relationship or label name, or a content-free
-        placeholder (`_ENTITY_NOISE_NAMES`)
-      * an axis DECLARATION (`Project: …`, `Domain: …`, `_AXIS_DECLARATION_RE`)
+    ⛔ Shape rejects (a leaked pg_id, a single character, an empty string) must NOT be
+    refused here: the record may carry them, and the graph gate drops them. Refusing
+    a save over one breaks invariant I3 (`tests/test_entity_vocabulary_ingress.py`).
 
-    ⚠ IT IS DELIBERATELY NOT "everything sanitize rejects". The SHAPE
-    rejections — a leaked pg_id (`254`), a single character, an empty string —
-    stay exempt from refusal at ingress: they are noise the record may honestly
-    carry, Tier 1 stores them verbatim, and the graph gate drops them. Refusing
-    a whole save over one is the regression `_entity_ingress_validate`'s I3
-    invariant exists to prevent (`tests/test_entity_vocabulary_ingress.py`,
-    "noise sanitize_entity_name rejects is gate-exempt").
-
-    A reserved name is different in kind: an `:Entity` called `Decision` or
-    `Project: X` would be a HUB colliding with the ontology's own vocabulary,
-    so there is no honest reading under which the caller meant it — which is
-    what makes it a question to put back to the operator (400) rather than
-    something to drop quietly at the graph boundary.
-
-    ⛔ It says NOTHING about project NAMES. `shared-memory-GitHub` passes every
-    rule here, and refusing it is a REGISTRY question (`fact:1215`: a project
-    name is an axis, never an entity), answered by the coordinator against the
-    live `projects` table — never by a form test in a pure module.
+    ⛔ It says nothing about project names, and must never test for one by form in
+    this pure module: that is a registry question the coordinator answers
+    (`fact:1215`: a project name is an axis, never an entity).
     """
     if not isinstance(raw, str):
         return None
@@ -296,8 +286,8 @@ def fact_kind_from_source_ref(source_ref: object) -> str:
     """Derive a fact's soft epistemic kind from its source_ref. Pure, deterministic.
 
     The FLOOR is 'discussion' — every fact comes out of a conversation, and a
-    source_ref names the external context that upgraded it (see the block
-    comment above). 'observation' is a deliberate qualifier, never a default.
+    source_ref names the external context that upgraded it.
+    'observation' is a deliberate qualifier, never a default.
 
       none / empty            → 'discussion'   (the floor: unmarked = conversational)
       'discussion_context'    → 'discussion'   (the explicit form of the floor)
@@ -330,8 +320,9 @@ def fact_kind_from_source_ref(source_ref: object) -> str:
 
 def origin_location(source_ref: object) -> str:
     """The human-citable ORIGIN locus of a fact, derived from its source_ref
-    (decision 916). Pure, deterministic — the SAME classification as
-    fact_kind_from_source_ref, but returning WHERE the knowledge came from so a
+    (decision 916). Pure, deterministic — follows
+    fact_kind_from_source_ref's cases, except that a database URI is cut at its first
+    '#' or '@' like a path. Returns WHERE the knowledge came from so a
     fold can cite it ("measured from coordinator.py"). Empty string when there is
     no citable EXTERNAL locus — the two conversational kinds are the conversation
     itself, which the kind already conveys:
@@ -369,8 +360,8 @@ RECORD_TYPE_LABELS: dict[str, str] = {
 
 def record_label_for_type(record_type: object) -> str:
     """Graph label for a technical_docs record type. Plain facts carry no
-    explicit `type`, so None/unknown resolves to Fact — the historical default,
-    kept deliberately so an untyped legacy row still lands on a real label."""
+    explicit `type`, so None or an unrecognised type resolves to Fact, which keeps
+    an untyped legacy row on a real label."""
     if not isinstance(record_type, str):
         return ONT.fact
     return RECORD_TYPE_LABELS.get(record_type.strip().lower(), ONT.fact)
@@ -467,7 +458,7 @@ def derived_belonging_cypher(hops: int = 4) -> str:
         f" WITH wanted, p, anchors, collect(DISTINCT od.name) AS own"
         # Judged sections: what the JUDGEMENTS on the grounding walk assert.
         # An intermediate decision's sections are operator-asserted, exactly
-        # like the anchor's own, so the walk stops passing through them.
+        # like the anchor's own, so they count too.
         f" UNWIND anchors AS n1"
         f" OPTIONAL MATCH (n1)-[:{rels}*1..{hops}]->(m)"
         f"                   -[:{ONT.domain_of}]->(jd:{ONT.domain})"
