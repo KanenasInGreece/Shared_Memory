@@ -34,6 +34,7 @@ from pool_status import pool_roster_state
 from log_hygiene import install_notification_filter
 from dream_telemetry import (record_llm_call,
                              EMBED_MAX_CHARS, EMBED_MAX_CONTEXT_TOKENS)
+from encoder_models import EMBEDDER_MODEL_ID
 import llm_backlog
 from record_ref import doc_record_type, make_ref
 from secure_env import (
@@ -2794,7 +2795,7 @@ class ConsolidationDaemon:
                     resp = await client.post(
                         RETRIEVER_URL,
                         headers=_auth_headers(),
-                        json={"input": text, "model": "bge-m3"},
+                        json={"input": text, "model": EMBEDDER_MODEL_ID},
                     )
                     if resp.status_code in (400, 413):
                         from encoder_window import overflow_from_response_json
