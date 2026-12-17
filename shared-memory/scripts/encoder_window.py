@@ -1,6 +1,10 @@
-"""Classify embed/rerank 400/413 as window mismatch vs overrun, and clamp inputs (decision:2540: encoder window contract).
+"""Encoder window contract (decision:2540: a clamp with room for special tokens, a
+runtime probe, postflight check A9).
 
-Defines classify_overflow(), clamp_encoder_payload(), and OverflowResult.
+Cuts input to fit (reserved_clamp_chars, clamp_encoder_payload), probes each encoder's
+window for /health `encoder_window` (probe_encoder_window), and turns a 400/413 into
+mismatch, overrun or other (classify_overflow and the overflow_* helpers). The
+overrun counters record embed overruns.
 """
 from __future__ import annotations
 
@@ -81,7 +85,16 @@ async def probe_encoder(
     model_id: str,
     calls=None,
 ) -> dict:
-    """Probe an encoder backend for advertised tokens and empirical full payload capability."""
+    """Refresh and return one encoder's {advertised_tokens, source, full_payload_ok}.
+
+    The window is read from /v1/models, else /props. Unless the cache holds it with a
+    passing one-shot, one full-size input is sent (EMBED_MAX_CHARS; for the reranker a
+    query plus a document cut to fit RERANK_MAX_DOC_CHARS). full_payload_ok: True on
+    200; False on any embedder failure (also while it is still loading, fact:4054,
+    open) or a reranker 400; None for a refused key or any other reranker outcome.
+    Unreachable (both GETs raised): the cached state, else all None. `calls` is an
+    OutstandingCalls around the POST.
+    """
     encoder_name = "embedder" if "embed" in route else "reranker"
     cached = dict(_window_cache.get(encoder_name, {}))
 
@@ -201,6 +214,8 @@ async def probe_encoder(
                 if r.status == 200:
                     full_ok = True
                 elif r.status == 400:
+                    # Recorded; _encoder_dependency leaves the reranker up and
+                    # postflight A9 only warns: it ranks a prefix (fact:2556).
                     full_ok = False
                 else:
                     full_ok = None
@@ -261,7 +276,7 @@ def reset_encoder_window_cache() -> None:
 
 
 class OverflowResult:
-    """Result of classify_overflow, supporting both attribute access and tuple unpacking."""
+    """kind, advertised, requested; unpacks as (kind, (advertised, requested))."""
 
     def __init__(self, kind: str, advertised: int | None = None, requested: int | None = None):
         self.kind = kind  # "mismatch" | "overrun" | "other"
@@ -291,6 +306,7 @@ class OverflowResult:
 
 
 # Regex patterns to extract advertised window and requested tokens from error bodies.
+# Order matters: classify_overflow reads each match's groups by this list index.
 _PATTERNS = [
     # vLLM: "maximum context length is 8192 tokens. However, you requested 8193 tokens"
     re.compile(
@@ -326,6 +342,8 @@ _PATTERNS = [
 
 
 def _extract_body_text(body: Any) -> str:
+    """Text of an error body: a dict's message, detail or error fields (else its JSON),
+    or the text itself."""
     if isinstance(body, bytes):
         try:
             body = body.decode("utf-8", errors="replace")
@@ -468,6 +486,7 @@ def clamp_encoder_payload(raw_body: bytes) -> bytes:
     """Clamp OpenAI input string or array of strings to EMBED_MAX_CHARS per string element.
 
     Token-id arrays (list of ints or list of list of ints) are left untouched.
+    Returns raw_body itself when nothing is cut.
     """
     try:
         data = json.loads(raw_body)
