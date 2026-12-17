@@ -34,6 +34,7 @@ from secure_env import (  # noqa: E402
 )
 from log_hygiene import append_secure, install_notification_filter, secure_path, scrub_url_credentials, FILE_MODE  # noqa: E402
 from framework_defaults import FRAMEWORK_DEFAULTS  # noqa: E402
+from encoder_models import EMBEDDER_MODEL_ID  # noqa: E402
 # Use effective_role, not a bare _AGENT_ROLES lookup: that misses read_only_agents() and would call a confined identity write-capable.
 from agent_roles import effective_role  # noqa: E402
 # Import the health contract from a leaf module. handle_health drops a key once this release reaches its removed_in, and the import must not cycle back here.
@@ -2678,7 +2679,7 @@ async def _probe_capability(session) -> dict:
         t0 = time.monotonic()
         async with session.post(
             f"{EMBEDDER_URL}/v1/embeddings",
-            json={"input": text, "model": "bge-m3"},
+            json={"input": text, "model": EMBEDDER_MODEL_ID},
             allow_redirects=False,
             **encoder_auth_kwargs("embedder", EMBEDDER_URL),
         ) as r:

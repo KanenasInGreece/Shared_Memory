@@ -8,8 +8,8 @@ overrun counters record embed overruns.
 """
 from __future__ import annotations
 
+import datetime
 import json
-import logging
 import re
 from typing import Any
 
@@ -24,19 +24,26 @@ from dream_telemetry import (
     RERANK_MAX_DOC_CHARS,
     prefix_rerank_doc,
     prefix_rerank_query,
+    reserved_chars,
 )
+from encoder_models import EMBEDDER_MODEL_ID, reranker_model_id
 
-log = logging.getLogger("EncoderWindow")
+
+def _encoder_from_route(route: str) -> str:
+    """Embedder when the route contains embed; otherwise the reranker."""
+    return "embedder" if "embed" in route else "reranker"
 
 
 def reserved_clamp_chars() -> int:
     """Char length that fits the required window after special-token reserve.
 
-    Same arithmetic coordinator._embed uses as the snap target:
-    (EMBED_MAX_CONTEXT_TOKENS - EMBED_SPECIAL_TOKEN_RESERVE) * EMBED_CHARS_PER_TOKEN.
+    The arithmetic lives in dream_telemetry.reserved_chars. This passes
+    the three names this module holds.
     """
-    return int(
-        (EMBED_MAX_CONTEXT_TOKENS - EMBED_SPECIAL_TOKEN_RESERVE) * EMBED_CHARS_PER_TOKEN
+    return reserved_chars(
+        EMBED_MAX_CONTEXT_TOKENS,
+        EMBED_SPECIAL_TOKEN_RESERVE,
+        EMBED_CHARS_PER_TOKEN,
     )
 
 _window_cache: dict[str, dict] = {
@@ -74,7 +81,7 @@ def _upstream_url(base: str, rel: str) -> str:
 
 def _encoder_auth_kwargs(base_url: str, route: str) -> dict:
     """Headers for this encoder, omitted entirely when no key is sent so an unconfigured probe stays the old call."""
-    kind = "embedder" if "embed" in route else "reranker"
+    kind = _encoder_from_route(route)
     return encoder_auth_kwargs(kind, str(base_url))
 
 
@@ -95,7 +102,7 @@ async def probe_encoder(
     Unreachable (both GETs raised): the cached state, else all None. `calls` is an
     OutstandingCalls around the POST.
     """
-    encoder_name = "embedder" if "embed" in route else "reranker"
+    encoder_name = _encoder_from_route(route)
     cached = dict(_window_cache.get(encoder_name, {}))
 
     adv: int | None = None
@@ -116,7 +123,7 @@ async def probe_encoder(
                     for item in data:
                         if isinstance(item, dict):
                             mid = str(item.get("id", ""))
-                            if mid == model_id or mid.endswith("/" + model_id) or mid.endswith(model_id):
+                            if mid == model_id or mid.endswith(model_id):
                                 ctx = (
                                     item.get("max_model_len")
                                     or item.get("context_length")
@@ -237,10 +244,11 @@ async def probe_encoder(
 
 async def probe_encoder_window(session: Any, embed_base: str, rerank_base: str, calls=None) -> dict:
     """Probe both encoders and return the updated snapshot."""
-    await probe_encoder(session, embed_base, "/v1/embeddings", "bge-m3",
+    await probe_encoder(session, embed_base, "/v1/embeddings", EMBEDDER_MODEL_ID,
                         calls=calls["embedder"] if calls is not None else None)
-    await probe_encoder(session, rerank_base, "/v1/reranking", "bge-reranker-v2-m3",
-                        calls=calls["reranker"] if calls is not None else None)
+    await probe_encoder(
+        session, rerank_base, "/v1/reranking", reranker_model_id(),
+        calls=calls["reranker"] if calls is not None else None)
     return get_encoder_window_snapshot()
 
 _embed_window_overruns_total: int = 0
@@ -250,7 +258,6 @@ _embed_window_overruns_last_ts: str | None = None
 def record_embed_window_overrun() -> None:
     """Record an embed window overrun event and timestamp."""
     global _embed_window_overruns_total, _embed_window_overruns_last_ts
-    import datetime
     _embed_window_overruns_total += 1
     _embed_window_overruns_last_ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 

@@ -200,6 +200,8 @@ The default image stays llama.cpp (`postgres_neo4j_limits.yaml`). Do not switch 
 
 An Intel Arc B580 (`8086:e20b`, 12 GB) may use the packaged file `shared-memory/ops/intel-arc-b580.yaml`. That is Main workstation configuration 2: both encoders on `intel/vllm:0.21.0-xpu`, and `rerank_shim.py` in front of the reranker. Leave the llama.cpp encoder replicas at 0. Set `EMBEDDER_URL=http://127.0.0.1:8091` and `RERANKER_URL=http://127.0.0.1:8092`. Each server already passes `--max-model-len 8192`. The embedder needs no shim. Do not use that file for a different Arc card.
 
+`RERANK_MODEL_ID` is optional (default `bge-reranker-v2-m3`). It is this file's reranker `--served-model-name`. To change it, set it in the gateway `.env` and set the same value for this compose file: the shell, a `.env` beside `intel-arc-b580.yaml`, or `--env-file`. Those are the same three ways the `B580_*` variables reach Compose; Compose does not read the gateway `.env` unless you pass it with `--env-file`. The gateway's window probe sends the id (its rerank requests do not). If the two values differ, the probe's POST is neither 200 nor 400, `full_payload_ok` stays unset, no `/v1/models` entry matches, and the probe tries `/props`, which vLLM does not serve, so the reranker window stays unknown while reranking still works.
+
 ## Update
 
 Do not hand-roll the migration order. Do not run `merge_release.sh` unless the operator asked for a release.

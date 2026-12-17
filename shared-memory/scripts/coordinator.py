@@ -138,7 +138,7 @@ def _short(value: Any, cap: int = 200) -> str:
 
 
 # FRAMEWORK_VERSION is the build string and may drift.
-FRAMEWORK_VERSION = "1.2.14"
+FRAMEWORK_VERSION = "1.2.15"
 # API_VERSION is the wire contract; bump only when shape, auth, routes, or a monitor
 # contract change breaks older clients. v6: entries carry text, text_is, full_record.
 API_VERSION = 7
@@ -2336,7 +2336,9 @@ EMBED_BACKOFF = 0.5      # seconds × attempt number  (0.5 s, 1 s, 1.5 s, 2 s)
 from dream_telemetry import (EMBED_CHARS_PER_TOKEN, EMBED_MAX_CHARS,  # noqa: E402
                              EMBED_MAX_CONTEXT_TOKENS, EMBED_SPECIAL_TOKEN_RESERVE,
                              RERANK_MAX_DOC_CHARS,
-                             clamp_rerank_doc, prefix_rerank_doc, prefix_rerank_query)
+                             clamp_rerank_doc, prefix_rerank_doc, prefix_rerank_query,
+                             reserved_chars)
+from encoder_models import EMBEDDER_MODEL_ID  # noqa: E402
 
 
 # Edges shown per search hit. The Cypher orders asserted and typed relations ahead of bare MENTIONS so the cap keeps the signal.
@@ -4380,7 +4382,11 @@ class MemoryCoordinator:
             log.warning("embed input %d chars > %d — truncating to fit BGE-M3 8192-ctx "
                         "(full text kept in Tier 1)", len(text), EMBED_MAX_CHARS)
             text = text[:EMBED_MAX_CHARS]
-        reserved_snap = int((EMBED_MAX_CONTEXT_TOKENS - EMBED_SPECIAL_TOKEN_RESERVE) * EMBED_CHARS_PER_TOKEN)
+        reserved_snap = reserved_chars(
+            EMBED_MAX_CONTEXT_TOKENS,
+            EMBED_SPECIAL_TOKEN_RESERVE,
+            EMBED_CHARS_PER_TOKEN,
+        )
         for attempt in range(1, EMBED_RETRIES + 1):
             # Time one attempt. The retry loop's sleeps are the retry policy, not the encoder.
             _t0 = time.monotonic()
@@ -4389,8 +4395,11 @@ class MemoryCoordinator:
                 token = safe(lambda: self._embed_calls.begin())
                 completed = False
                 try:
-                    r = await client.post(EMBED_URL, json={"input": text, "model": "bge-m3"},
-                                          **encoder_auth_kwargs("embedder", EMBED_URL))
+                    r = await client.post(
+                        EMBED_URL,
+                        json={"input": text, "model": EMBEDDER_MODEL_ID},
+                        **encoder_auth_kwargs("embedder", EMBED_URL),
+                    )
                     completed = True
                 finally:
                     safe(lambda: self._embed_calls.end(token, completed))
@@ -4485,7 +4494,11 @@ class MemoryCoordinator:
             return []
         clamped = [t[:EMBED_MAX_CHARS] for t in texts]
         total_chars = sum(len(t) for t in clamped)
-        reserved_snap = int((EMBED_MAX_CONTEXT_TOKENS - EMBED_SPECIAL_TOKEN_RESERVE) * EMBED_CHARS_PER_TOKEN)
+        reserved_snap = reserved_chars(
+            EMBED_MAX_CONTEXT_TOKENS,
+            EMBED_SPECIAL_TOKEN_RESERVE,
+            EMBED_CHARS_PER_TOKEN,
+        )
         for attempt in range(1, EMBED_RETRIES + 1):
             _t0 = time.monotonic()
             try:
@@ -4494,7 +4507,8 @@ class MemoryCoordinator:
                 completed = False
                 try:
                     r = await client.post(
-                        EMBED_URL, json={"input": clamped, "model": "bge-m3"},
+                        EMBED_URL,
+                        json={"input": clamped, "model": EMBEDDER_MODEL_ID},
                         **encoder_auth_kwargs("embedder", EMBED_URL),
                     )
                     completed = True

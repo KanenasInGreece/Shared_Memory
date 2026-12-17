@@ -66,6 +66,16 @@ def _parse_special_token_reserve(max_ctx: int) -> int:
 
 EMBED_SPECIAL_TOKEN_RESERVE = _parse_special_token_reserve(EMBED_MAX_CONTEXT_TOKENS)
 
+
+def reserved_chars(tokens, reserve, per_token):
+    """Chars that fit the window after the special-token reserve.
+
+    int((tokens - reserve) * per_token). A 0 reserve or a 0 per-token
+    value is computed, never replaced.
+    """
+    return int((tokens - reserve) * per_token)
+
+
 # Longest input ever SENT to the embedder — derived from the context above, not
 # a magic number. The FULL text is always kept in Tier 1 and still returned by
 # search; only the vector is computed from the leading slice.
