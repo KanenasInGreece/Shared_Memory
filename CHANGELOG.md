@@ -7,6 +7,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.15] - 2026-12-17
+
+This release changes no API and, with `RERANK_MODEL_ID` unset or blank, no behaviour: `API_VERSION` stays 7. The embedder and reranker model names now live in one place.
+
+### Added
+- Optional `RERANK_MODEL_ID` (default `bge-reranker-v2-m3`; blank or whitespace-only uses the default; documented in `.env.example` and `OPERATE.md`). The encoder window probe sends it and matches the reranker's model list with it, and `intel-arc-b580.yaml` serves the reranker under it. Set the same value in the gateway `.env` and in the Docker Compose environment; if they differ, the probe cannot read the reranker's window while reranking still works. Gateway rerank requests send no model name, as before.
+
+### Changed
+- `shared-memory/scripts/encoder_models.py` holds the embedder id (`bge-m3`, a constant because changing the embedder requires re-embedding every stored vector) and the reranker default (`bge-reranker-v2-m3`). Embedding requests in the coordinator, the consolidation loop and the gateway proxy use the embedder constant; the window probe uses both.
+- The token-to-character input clamp, written three times, is written once in `dream_telemetry.reserved_chars`.
+- `encoder_window.py` loses an unused logger and a redundant `endswith` clause, imports `datetime` at the top, and uses one helper for the embed-or-rerank route check.
+- New tests fail if either model name is typed again in the scripts, if the compose served names drift from `encoder_models.py`, or if the clamp stops using the coordinator's own settings.
+
+Security dependencies were reviewed.
+
 ## [1.2.14] - 2026-12-17
 
 This release changes no API and no behaviour: `API_VERSION` stays 7. It adds missing explanations to the encoder window module.
