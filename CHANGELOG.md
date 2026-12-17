@@ -7,6 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.14] - 2026-12-17
+
+This release changes no API and no behaviour: `API_VERSION` stays 7. It adds missing explanations to the encoder window module.
+
+### Changed
+- The docstrings and comments in `encoder_window.py`, which clamps inputs, probes encoder windows, and classifies rejected inputs, now explain what the probe reads, sends, and reports as true, false, or unknown. They also note that error-pattern order matters and that probing while the embedder loads reports false, a known open issue.
+
 ## [1.2.13] - 2026-12-16
 
 `API_VERSION` stays 7. This release fixes defects in the ontology module and a one-time backfill script.
