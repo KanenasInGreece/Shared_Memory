@@ -7,6 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.16] - 2026-12-18
+
+This release changes no API and no code behaviour: `API_VERSION` stays 7. It tells agents what a `source_ref` is.
+
+### Changed
+- `SKILL.md`, the CLI and MCP constitution snippets (now v8 and v10) and `mcp/system-prompt.md` say that a `source_ref` never carries a secret and is support for a record, not a fetch order. If a cited source is gone, the agent says so, offers the operator three choices (supersede the fact, trust it anyway, search again) and keeps using the fact as unverified. It does not supersede the fact or save about the missing source until the operator chooses.
+- `SKILL.md` and `mcp/system-prompt.md` give a right and a wrong `source_ref` example.
+- Tests pin the rule's wording and snippet markers across every surface.
+
+Installed constitution blocks are not rewritten: compare the block's version marker and replace it if you want the new rule.
+
 ## [1.2.15] - 2026-12-17
 
 This release changes no API and, with `RERANK_MODEL_ID` unset or blank, no behaviour: `API_VERSION` stays 7. The embedder and reranker model names now live in one place.
