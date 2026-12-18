@@ -10,7 +10,7 @@ No install-specific substitution is needed: the block deliberately does not
 name a skill path, since any agent can discover its own installed skills —
 naming one would need per-agent substitution for no benefit.
 
-Marker-delimited and versioned (v5 below) so a later install/upgrade pass can
+Marker-delimited and versioned (v8 below) so a later install/upgrade pass can
 find-and-replace this exact block instead of duplicating it, and can detect
 drift by comparing the installed block's version marker against this file's.
 (v1 -> v2: the search-trigger sentence was rewritten from a subjective "context
@@ -33,12 +33,15 @@ unrepaired index reproduces the same wrong answer at the next invocation.)
 index repair are unchanged.)
 (v6 -> v7: one sentence, decision:3501: any entry can be expanded by its ref,
 and a pointer entry must be.)
+(v7 -> v8: a fact's source_ref is support, not a fetch order, and never carries
+a secret. A cited source that is gone is reported; the fact stays in use,
+unverified, until the operator chooses.)
 
 ALWAYS propose this block for the operator to confirm or adjust before
 writing it into their personal constitution file. Never write it silently.
 -->
 
-<!-- shared-memory:constitution-snippet v7 -->
+<!-- shared-memory:constitution-snippet v8 -->
 ## Shared Memory
 Before you answer a question about project direction, a prior decision, a claim that may have been superseded, or whether something was tested, tried, rejected or done:
 
@@ -54,4 +57,6 @@ After a discussion that sets direction, propose the facts. Confirm with the oper
 A `fact:N` in a constitution, an index, a resume, or a handoff is a pointer, not the record. `lineage fact:N` says whether it is superseded and by what. Follow `superseded_by` to the current record, or search the subject. Then rewrite the index line to the current id. An unrepaired index repeats the wrong answer. The store drops superseded records from search. The index does not.
 
 Any entry can be expanded by its ref, and a pointer entry must be.
+
+A fact's `source_ref` is support, not a fetch order, and never carries a secret. If a cited source is gone, say so, offer the operator supersede, trust it, or search again, and keep using the fact as unverified. Do not supersede it or save about it until the operator chooses.
 <!-- /shared-memory:constitution-snippet -->

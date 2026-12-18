@@ -55,17 +55,17 @@ def _shipped_text(path: str) -> str:
     return text
 
 
-def test_the_cli_snippet_carries_v7():
+def test_the_cli_snippet_carries_v8():
     text = _read(_CLI_SNIPPET)
-    assert "<!-- shared-memory:constitution-snippet v7 -->" in text, (
-        "the CLI snippet's marker did not advance to v7 — an installed block "
+    assert "<!-- shared-memory:constitution-snippet v8 -->" in text, (
+        "the CLI snippet's marker did not advance to v8 — an installed block "
         "will not read as drifted and Phase 8c will not re-propose it")
 
 
-def test_the_mcp_snippet_carries_v9():
+def test_the_mcp_snippet_carries_v10():
     text = _read(_MCP_SNIPPET)
-    assert "<!-- shared-memory:mcp-constitution-snippet v9 -->" in text, (
-        "the MCP snippet's marker did not advance to v9 — an installed block "
+    assert "<!-- shared-memory:mcp-constitution-snippet v10 -->" in text, (
+        "the MCP snippet's marker did not advance to v10 — an installed block "
         "will not read as drifted and Phase 8c will not re-propose it")
 
 
@@ -288,3 +288,118 @@ def test_f11_removed_read_keys_are_absent_from_the_doc_surfaces():
             if key in text:
                 bad.append((path, key))
     assert not bad, f"removed read keys still named: {bad}"
+
+
+# decision:4075 and the 2026-12-17 operator ruling: source_ref is support, never
+# a secret, and a vanished source is reported. The fact stays in use, unverified,
+# until the operator chooses. One assertion per clause, on the surfaces that
+# carry that clause. The block is what an agent reads (_shipped_text).
+_SOURCE_PHRASES = (
+    "never carries a secret",
+    "keep using the fact as unverified",
+    "until the operator chooses",
+)
+_SOURCE_SURFACES = (
+    _CLI_SNIPPET, _CLI_SNIPPET_SHIPPED, _MCP_SNIPPET, _SYSTEM_PROMPT,
+    _SKILL, _SKILL_SHIPPED)
+_SENTENCE_SURFACES = (
+    _CLI_SNIPPET, _CLI_SNIPPET_SHIPPED, _MCP_SNIPPET, _SYSTEM_PROMPT)
+_EXAMPLE_SURFACES = (_SKILL, _SKILL_SHIPPED, _SYSTEM_PROMPT)
+
+
+def _flat_shipped(path):
+    return re.sub(r"\s+", " ", _shipped_text(path))
+
+
+def test_source_ref_rule_words_on_every_surface():
+    """F1: the same rule words on the CLI block, the MCP block, system-prompt.md
+    and both SKILL.md copies. A phrase that lives only in an installer's comment
+    does not count."""
+    for phrase in _SOURCE_PHRASES:
+        missing = [path for path in _SOURCE_SURFACES if phrase not in _flat_shipped(path)]
+        assert not missing, (
+            f"{phrase!r} missing from: {missing} — the same source_ref rule "
+            "words must be on every surface")
+
+
+def test_source_ref_is_not_a_fetch_order_on_snippet_and_prompt():
+    """The short sentence: support, not a fetch order. Snippets and the system
+    prompt carry this pair. SKILL.md says the same job in its own sentence."""
+    needle = "not a fetch order"
+    missing = [path for path in _SENTENCE_SURFACES if needle not in _flat_shipped(path)]
+    assert not missing, f"{needle!r} missing from: {missing}"
+
+
+def test_skill_source_is_not_an_order_to_fetch():
+    """SKILL.md's read-side sentence. Deleting it leaves a source looking like a fetch."""
+    needle = "not an order to fetch it"
+    missing = [path for path in (_SKILL, _SKILL_SHIPPED) if needle not in _flat_shipped(path)]
+    assert not missing, f"{needle!r} missing from: {missing}"
+
+
+def test_a_gone_source_is_reported_on_every_surface():
+    """Say the cited source is gone. Do not treat the miss as a failed answer."""
+    missing = []
+    for path in _SENTENCE_SURFACES:
+        if "If a cited source is gone, say so" not in _flat_shipped(path):
+            missing.append(path)
+    # SKILL.md names the sentence the reader says. "which is gone" alone is
+    # not that sentence: a paraphrase would still pass.
+    skill_say = 'say "fact:N cites X, which is gone"'
+    for path in (_SKILL, _SKILL_SHIPPED):
+        if skill_say not in _flat_shipped(path):
+            missing.append(path)
+    assert not missing, f"gone-source report missing from: {missing}"
+
+
+def test_a_gone_source_offers_the_three_operator_choices():
+    """The three choices are the operator's: supersede, trust it, or search again."""
+    short = "offer the operator supersede, trust it, or search again"
+    long = "offer the operator three choices (supersede the fact, trust it anyway, search again)"
+    missing = [path for path in _SENTENCE_SURFACES if short not in _flat_shipped(path)]
+    missing += [path for path in (_SKILL, _SKILL_SHIPPED) if long not in _flat_shipped(path)]
+    assert not missing, f"three operator choices missing from: {missing}"
+
+
+def test_no_supersede_or_save_until_the_operator_chooses():
+    """The reader does not supersede the fact or save about the missing source."""
+    short = "Do not supersede it or save about it until the operator chooses."
+    long = "Do not supersede the fact or save anything about the missing source until the operator chooses."
+    missing = [path for path in _SENTENCE_SURFACES if short not in _flat_shipped(path)]
+    missing += [path for path in (_SKILL, _SKILL_SHIPPED) if long not in _flat_shipped(path)]
+    assert not missing, f"wait-for-the-operator clause missing from: {missing}"
+
+
+def test_source_ref_right_example_on_skill_and_system_prompt():
+    """The labelled right pair. The URL without its Right: label is not the example.
+    It is not in a snippet block: that block forbids localhost."""
+    needle = "Right: `live:postgresql://localhost/agent_data`"
+    missing = [path for path in _EXAMPLE_SURFACES if needle not in _flat_shipped(path)]
+    assert not missing, f"right example missing from: {missing}"
+
+
+def test_source_ref_wrong_example_on_skill_and_system_prompt():
+    """The labelled wrong pair. The password stays inside the Wrong URL."""
+    needle = "Wrong: `live:postgresql://<user>:<password>@localhost/agent_data`"
+    missing = [path for path in _EXAMPLE_SURFACES if needle not in _flat_shipped(path)]
+    assert not missing, f"wrong example missing from: {missing}"
+
+
+def test_snippet_blocks_carry_no_source_ref_example():
+    """F3: examples live in SKILL.md and system-prompt.md. A snippet block is copied
+    verbatim, and the MCP block already refuses localhost. A bare postgresql:// URL
+    or a Right:/Wrong: label is the same example, without the live: prefix."""
+    needles = (
+        "live:postgresql://",
+        "<user>:<password>@",
+        "Right:",
+        "Wrong:",
+        "postgresql://",
+    )
+    bad = []
+    for path in (_CLI_SNIPPET, _CLI_SNIPPET_SHIPPED, _MCP_SNIPPET):
+        block = _shipped_text(path)
+        for needle in needles:
+            if needle in block:
+                bad.append((path, needle))
+    assert not bad, f"snippet block carries an example: {bad}"
