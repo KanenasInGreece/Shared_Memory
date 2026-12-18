@@ -152,3 +152,28 @@ def test_no_stale_version_string_remains_in_the_worked_examples():
         "move together on a version bump, not just one of them."
     )
 
+
+def test_skill_source_ref_names_the_capture_and_read_rule():
+    """A source_ref never carries a secret, is support rather than an always-fetch,
+    and a missing source is reported while the fact stays in use.
+
+    Mutation: delete the rule paragraphs in SKILL.md; this assertion dies.
+    """
+    skill = _read(SKILL)
+    phrases = (
+        "never carries a secret",
+        "not an order to fetch it",
+        "which is gone",
+        "keep using the fact as unverified",
+        "until the operator chooses",
+        "live:postgresql://localhost/agent_data",
+        "<user>:<password>@",
+    )
+    missing = [phrase for phrase in phrases if phrase not in skill]
+    assert not missing, (
+        f"SKILL.md dropped the source_ref rule: {missing}. A source names where "
+        "the knowledge came from and never carries a secret; it is support, not "
+        "an always-fetch; a missing file is reported and the fact stays in use "
+        "until the operator chooses."
+    )
+

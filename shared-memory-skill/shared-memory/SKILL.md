@@ -66,6 +66,8 @@ summary's `sources` are references and carry no text.
 4. **In-domain, the score cannot tell you the answer is missing**, because the score ranks topic, not answerability (fact:3133: an in-domain question with no answer scored above two genuine answers). Judge from the content you read: rephrase once, and drop any filter once (`--domain` misses retrospectives, decisions without sections, and a thematic summary whose section is stored in the singular `metadata.domain`). If a retry finds it, answer from it; answer "not found in the store" (naming the searches you ran) only if the rephrased and unfiltered searches, and any expansions they need, still lack the answer.
 5. **A hit whose `tier` is `insight_summary` or `community_summary` is a thematic narrative over several records.** It answers "what is the pattern, the principle, the history of this theme"; for a summary hit, answer from its `content`. For a specific fact, number, or decision not in its `content`, open the refs in its `graph_context` or run `lineage` with the hit's own `ref` (`summary:N` or `insight:N`) and read its `sources`; never pass a bare `source_pg_ids` number to `lineage`, which reads it as a fact.
 
+A source is support for a fact, not an order to fetch it. Open it only when the answer needs its detail. A moved file or dead URL is not a failure: say "fact:N cites X, which is gone", offer the operator three choices (supersede the fact, trust it anyway, search again), and keep using the fact as unverified. Do not supersede the fact or save anything about the missing source until the operator chooses.
+
 ## Always / Ask / Never
 
 **Always.** Search before reasoning about history, prior decisions, or whether something was tested, tried, rejected, or done. Pass `--project`, `--domain`, and `--since` as flags, never as words inside the query string. Quote `fact:N`, `decision:N`, `summary:N` for `lineage` and for index pointers. That form is not a `--grounded-in` id. In record text, cite as `fact:N`, `decision:N` or `retrospective:N`; only those forms are recorded in `metadata.references`, which the gateway sets. A bare number to `lineage` means the facts table. On `stale_sources` or `retired_summaries`, run `lineage` before relying, then repair the stale index pointer: rewrite the line that cited the old id to the current id. Checking without rewriting leaves the next session on the stale id.
@@ -78,11 +80,11 @@ summary's `sources` are references and carry no text.
 
 | | project | domain | entities | source_ref | grounding |
 |---|---|---|---|---|---|
-| fact | asserts its own | asserts its own sections | mints concept-nouns | a path, or `discussion_context` | optional |
+| fact | asserts its own | asserts its own sections | mints concept-nouns | a path, a URL, a passwordless local endpoint, or `discussion_context` | optional |
 | decision | asserts its own | asserts its own; omit stores none | none | rarely | `--grounded-in` optional; ungrounded is flagged, not refused |
 | retrospective | do not send | do not send | none | the instrument that measured the outcome | required |
 
-`source_ref` is a path or the sentinel `discussion_context`. It is not the tokens `tested` or `measured`. Those, with `researched`, `discussion`, and `observation`, are derived `fact_kind` values.
+`source_ref` says where the knowledge came from, and never carries a secret. Use a path, a URL, a passwordless local endpoint, or `discussion_context`. Right: `live:postgresql://localhost/agent_data`. Wrong: `live:postgresql://<user>:<password>@localhost/agent_data` (a stored source is kept forever). It is not the tokens `tested` or `measured`. Those, with `researched`, `discussion`, and `observation`, are derived `fact_kind` values.
 
 ## Patterns
 
@@ -134,7 +136,7 @@ Meaning-bearing flags. Type the flag form.
 | `--rating` | Retrospective outcome state; filter on `query retrospectives`. |
 | `--ref` | On `search`: read records by ref (repeat flag; no query with it). |
 | `--since` | Search filter (ISO date/datetime, not query text). |
-| `--source-ref` | Path or `discussion_context` (measuring instrument on retrospective). |
+| `--source-ref` | A path, a URL, a passwordless local endpoint, or `discussion_context` (measuring instrument on retrospective). |
 | `--supersedes` | Fact only; soft-retires that pg_id (kept, hidden from search). |
 
 Ratings: `validated` (held), `mixed` (partly), `refined` (evolved), `pending` (not yet judged), `reversed` (withdrawn; supersedes the decision). Nuance goes in `--notes`.

@@ -155,7 +155,7 @@ Saving is not a silent pass-through, and the two record types carry different we
   retrospective the target decision and the rating. Pass the role explicitly (`"601:based_on,602:considered"`)
   so it is recorded as operator-asserted; a bare id silently falls back to a system default.
 - **Facts — a mention is enough.** State what you are about to store and the `source_ref` you inferred;
-  the operator can OK it or adjust.
+  the operator can OK it or adjust. A fact's `source_ref` is support, not a fetch order, and never carries a secret. If a cited source is gone, say so, offer the operator supersede, trust it, or search again, and keep using the fact as unverified. Do not supersede it or save about it until the operator chooses.
 - **Null is a valid answer, but only an explicit one.** "No source", "no alternatives" is a deliberate
   choice — record it and move on; never skip asking.
 - Stamp `"elicited": true` when the operator was involved, so coverage telemetry counts it.
@@ -171,7 +171,7 @@ gap in this store.
   - `"source"` — optional: the gateway records the verified agent of your token as `source`, whatever you send. To keep the model name, put it under its own key (for example `"model":"qwen3-27b"`). For decisions, the model name goes in `assisted_by`.
   - `"project":"<project folder name>"` — **required; the save is rejected without it.** It is checked against a registry, so a typo is refused rather than silently becoming a new project.
   - `"entities":["E1","E2"]` — required for Tier 3 consolidation eligibility
-  - `"source_ref":"file.py#line"` — optional; preserves lineage to the exact code or document
+  - `"source_ref":"file.py#line"` — optional; where the knowledge came from, and it never carries a secret. Use a path, a URL, a passwordless local endpoint, or `discussion_context`. Right: `live:postgresql://localhost/agent_data`. Wrong: `live:postgresql://<user>:<password>@localhost/agent_data` (a stored source is kept forever).
 
   ```json
   {"source":"lm_studio","project":"shared-memory-GitHub","entities":["OutboxPattern","coordinator"],"source_ref":"coordinator.py#start()"}
