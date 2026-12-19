@@ -1,26 +1,14 @@
-"""
-Server-side log-file hygiene for the framework.
+"""Server-side log hygiene: 0600 files in 0700 directories, an off-event-loop
+audit writer, URL credential scrubbing, and a Neo4j notice filter.
+hive_mind_proxy (whose process runs the coordinator), rem_loop and
+consolidation_loop install the filter; dream_telemetry and check_config import
+helpers.
 
-One place that enforces safe permissions (0600 file / 0700 parent dir) on every
-framework-created log, and provides an off-event-loop line writer so async
-callers (the gateway audit log) never block the loop on disk I/O.
-
-Rotation + gzip are handled by system **logrotate(8)** (see
-``ops/shared-memory.logrotate`` + the ``shared-memory-logrotate.timer`` user
-unit) — this module deliberately does NOT rotate, so the two never fight over
-the same file. The writers open-append-close per line (no persistent handle),
-so logrotate ``create`` mode is clean: the next write reopens the fresh file.
-
-It also holds the journal filter for Neo4j driver notifications
-(``install_notification_filter``). Three entry points install it once at
-start, beside their httpx log level: ``hive_mind_proxy`` (the gateway; the
-coordinator runs in that process), ``rem_loop`` and ``consolidation_loop``.
-
-Thin-client note: ``memory_bridge.py`` / ``vector-skill.py`` ship alone and do
-NOT import this; they set 0600 inline and their per-tool logs are rotated by
-``consolidation_loop.merge_logs()``. This module is server-side only
-(the gateway and its coordinator, rem_loop, consolidation_loop, and the
-server-side helpers dream_telemetry and check_config).
+Do not rotate here: logrotate owns this (ops/shared-memory.logrotate and
+shared-memory-logrotate.timer), and open-append-close per line lets the next
+write open the fresh file logrotate creates. Do not import this module from
+memory_bridge.py (it sets 0600 inline) or mcp/vector-skill.py (it does not):
+both ship alone, and consolidation_loop.merge_logs rotates their per-tool logs.
 """
 from __future__ import annotations
 
@@ -38,11 +26,13 @@ DIR_MODE  = 0o700
 
 
 def _chmod_created_ancestors(dir_path: Path) -> None:
-    """mkdir(parents=True) + DIR_MODE on every ancestor this call actually
-    CREATES — not just the immediate parent. A relocation more than one
-    level deep (e.g. CREDENTIAL_AUDIT_LOG_PATH under a fresh multi-segment
-    path) previously left every level above the immediate parent at the
-    process umask (typically 0755, world-traversable)."""
+    """Apply DIR_MODE to every ancestor this call creates, not only the
+    immediate parent.
+
+    A multi-segment relocation (a fresh CREDENTIAL_AUDIT_LOG_PATH)
+    otherwise leaves every level above that parent at the process umask,
+    usually 0755 and world-traversable.
+    """
     created = []
     cur = dir_path
     while not cur.exists():
@@ -60,23 +50,15 @@ def _chmod_created_ancestors(dir_path: Path) -> None:
 
 
 def secure_path(path: str) -> str:
-    """Ensure the parent dir chain (0700, every level this call creates) and
-    the file (0600) exist with safe perms. Idempotent; tightens an existing
-    world-readable file to 0600. Returns the user-expanded absolute-ish path
-    so callers can open it directly.
+    """Create each missing ancestor at 0700 and the file at 0600 (os.fchmod on
+    the open fd, which also tightens a world-readable file), and return the
+    user-expanded path. Idempotent.
 
-    Refuses a symlink at the final path component (O_NOFOLLOW) rather than
-    opening whatever it points at: a deployer who relocates the log via
-    CREDENTIAL_AUDIT_LOG_PATH/GATEWAY_AUDIT_LOG_PATH into a shared directory
-    (/tmp, /var/log) must not let a different-uid actor pre-plant a symlink
-    and get this process to append-and-0600 a file of their own choosing.
-    Raises OSError (ELOOP) in that case — the caller (AsyncLineWriter, or its
-    sync fallback) already treats a write failure as best-effort and never
-    lets it break a request.
-
-    Permissions are set via the OPEN FILE DESCRIPTOR (os.fchmod), not a
-    separate chmod-by-path call, so there is no TOCTOU window between
-    "created/opened" and "permissions applied" for an attacker to race.
+    Do not drop O_NOFOLLOW and do not chmod the file by path: a symlink at a
+    relocated log must raise OSError (ELOOP) rather than append-and-0600 an
+    attacker's file, and a chmod by path reopens a TOCTOU window.
+    AsyncLineWriter's drain swallows that OSError; every other caller,
+    including write() with no running loop, must handle it.
     """
     p = Path(os.path.expanduser(path))
     _chmod_created_ancestors(p.parent)
@@ -90,10 +72,8 @@ def secure_path(path: str) -> str:
 
 
 def append_secure(path: str, line: str) -> None:
-    """Append one line to a permission-secured log file.
-
-    Synchronous and safe to run inside a thread executor. Rotation is
-    logrotate's job — this only secures perms and writes.
+    """Append one line to a permission-secured log file; synchronous, so a
+    thread executor can run it. Do not rotate here: logrotate owns rotation.
     """
     real = secure_path(path)
     with open(real, "a", encoding="utf-8") as fh:
@@ -101,23 +81,17 @@ def append_secure(path: str, line: str) -> None:
 
 
 class AsyncLineWriter:
-    """Off-event-loop line writer for async callers (the gateway audit log).
+    """Off-event-loop line writer: write() enqueues and one drain task appends
+    in a thread executor, so disk I/O stays off the loop and queued lines never
+    interleave; the bounded queue caps memory. With no running loop, write()
+    appends inline.
 
-    ``write()`` is non-blocking: it enqueues (O(1)) and a single drain task does
-    the actual append in a thread executor, so disk I/O never runs on the event
-    loop. A bounded queue means a slow disk can neither stall the loop nor grow
-    memory without bound. One drain task serialises writes, so lines never
-    interleave. With no running loop (sync callers / tests), ``write()`` falls
-    back to a direct secured append.
-
-    Eviction policy is PER LINE, not per writer (security review R-1 fix
-    round on PR A3, finding R-5): the default is drop-OLDEST, which is right
-    for a lifecycle event a caller can only produce by doing something real
-    (a daemon boot, a genuine upstream rejection). For an event an
-    UNAUTHENTICATED caller can trigger at will (a bad bearer token), drop-
-    oldest lets a flood evict the genuine security events that were queued
-    before the flood started — pass ``drop_newest_when_full=True`` for that
-    class of line instead, so a flood can only ever evict itself.
+    Eviction is chosen per line. The default drops the oldest line
+    (decision:327: audit writes off the loop, drop-oldest when full), which
+    fits an event a caller can produce only by doing something real. An
+    unauthenticated caller could flood that policy and evict queued security
+    events, so those lines pass drop_newest_when_full=True and a flood can
+    only evict itself.
     """
 
     def __init__(self, path: str, *, maxsize: int = 10000) -> None:
@@ -146,9 +120,16 @@ class AsyncLineWriter:
                 self.dropped += 1  # THIS line never enqueues — the queue is untouched
                 self.last_dropped_ts = datetime.now(timezone.utc).isoformat()
                 return
+            # get_nowait does not call task_done, so without the call below
+            # flush and aclose would wait forever after an eviction
+            # (fact:4096). task_done follows put_nowait so the unfinished count
+            # never reaches zero in between and wakes a waiting flush early.
             try:
                 self._q.get_nowait()          # drop oldest, keep the newest
-                self._q.put_nowait(line)
+                try:
+                    self._q.put_nowait(line)
+                finally:
+                    self._q.task_done()
             except Exception:
                 pass
             self.dropped += 1
@@ -187,92 +168,63 @@ _URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 
 
 def scrub_url_credentials(text: str) -> str:
-    """Security review O-6 (widened R3-4): strip userinfo (user:pass@) and the
-    query string from any URL found in `text` before it reaches a
-    client-visible body or a log. An exception's own __str__ can render the
-    full request URL (aiohttp's InvalidURL and httpx's HTTPStatusError both
-    do), and a real provider pattern puts a credential in a URL — a
-    `?key=...` query parameter, or userinfo — so echoing that text verbatim is
-    a key-leakage path. Shared here because BOTH the gateway (LLM backends)
-    and the coordinator (its own EMBEDDER_URL / RERANKER_URL calls) render
-    such errors; the coordinator cannot import the gateway module.
+    """Strip userinfo from any scheme:// URL in `text`, and drop its query and
+    fragment, before it reaches a client-visible body or a log.
 
-    Scheme-generic (not http(s)-only): matches ANY `scheme://` prefix,
-    including `postgresql://`, `bolt://`, `redis://` DSNs and mixed/upper
-    -case schemes (`HTTP://…`). The netloc is rebuilt byte-preservingly —
-    everything after the LAST "@" in the ORIGINAL netloc is kept verbatim
-    (case, IPv6 brackets, port intact); only the userinfo before that "@" is
-    dropped. This deliberately avoids `parsed.hostname` (which lowercases the
-    host and strips IPv6 brackets) and `urlunsplit` (which drops one slash of
-    a netloc-less DSN like `postgresql:///agent_data`) — reconstruction is
-    `f"{scheme}://{netloc}{path}"` directly. Query and fragment are always
-    dropped (R-2's render-scrub policy). Idempotent: a second pass over
-    already-scrubbed output is a no-op. Only scheme/host/port/path survive;
-    never raises (a "URL" urlsplit chokes on is replaced outright, not
-    echoed).
+    An exception `__str__` can render the full request URL (aiohttp's
+    InvalidURL and httpx's HTTPStatusError both do), and a credential may
+    sit in userinfo or a `?key=` query, so echoing that text leaks a key.
+    The gateway and the coordinator both render those errors, and the
+    coordinator cannot import the gateway, so the scrub lives here.
+    decision:1904: backend URL query strings are scrubbed, not refused;
+    refusing userinfo at startup is the caller's job, not this function's.
 
-    Fix round F2/F8 (SEC2 HIGH-1, QA MED-3): two corrections to the
-    reconstruction above.
+    Match every scheme, not only http(s), including postgresql, bolt and
+    redis DSNs and mixed-case schemes such as `HTTP://`. Take the scheme
+    from `raw[:raw.index("://")]` because `parsed.scheme` lowercases, and
+    the regex scheme class excludes `:` and `/` so the first `://` is the
+    separator. Keep the original netloc after its last `@` verbatim (host
+    case, IPv6 brackets, port). Do not use `parsed.hostname` (it lowercases
+    the host and strips IPv6 brackets) or `urlunsplit` (it drops the `//`
+    of a netloc-less DSN such as `postgresql:///agent_data`). The kept form
+    is `f"{scheme}://{netloc}{path}"`, so only scheme, host, port and path
+    survive. Query and fragment are always dropped. A second pass is a
+    no-op. Never raises: a match urlsplit cannot parse is replaced with
+    `<url-redacted>`, not echoed.
 
-    F8 — scheme case: `parsed.scheme` LOWERCASES (urlsplit's own contract),
-    so `HTTP://MyHost:8000` was rendered `http://MyHost:8000` — not byte
-    identical despite the host/port/brackets being preserved. Rebuilt from
-    the RAW match text instead (`raw[: raw.index("://")]`) — the regex
-    already guarantees the first "://" in `raw` is the scheme separator
-    (the scheme character class excludes "/" and ":"), so this is exact,
-    never a guess.
+    When an `@` sits anywhere after the netloc (path, query or fragment),
+    replace the whole match with `<url-redacted>`. urlsplit ends the netloc at
+    the first `/`, `?` or `#`, so a password holding any of those leaves its
+    `@` outside the netloc; redact even when the netloc also holds an `@`
+    (fact:4068, fact:4096: passwords with `?`, `#`, or an `@` before a `/`
+    leaked). A harmless URL with `@` after the netloc, and text glued to a URL
+    up to the next whitespace when it holds an `@`, are redacted whole. Do not
+    widen `_URL_RE`: a wider match redacts more surrounding text.
 
-    F2 — fail CLOSED, not open, when userinfo removal cannot be proven:
-    `urlsplit()`'s own authority/path split is naive about a malformed
-    authority whose USERINFO contains "/" — e.g.
-    `postgresql://postgres:ab/cd@localhost:5432/agent_data` (a real DSN
-    shape: an operator-chosen password containing "/") or
-    `http://user:http://nested@host/path`. In both, urlsplit ends `netloc`
-    at the first "/", so the "@" that should have been stripped lands in
-    `parsed.path` instead — `netloc.rpartition("@")` finds nothing, and the
-    old reconstruction echoed the credential BYTE-IDENTICAL to the input
-    (measured — this was a silent regression, not a cosmetic gap). The
-    proof this function needs before it can trust the netloc-based strip:
-    is there an "@" anywhere in the raw authority+path text before the
-    first "?"/"#" (query/fragment are already dropped, so an "@" inside
-    either is never at risk) that `netloc` does NOT already account for? If
-    so, `rpartition` could not have removed it — redact the whole match
-    rather than echo a URL that might still carry a credential. This can
-    over-redact a rare legitimate path segment containing "@" with no
-    userinfo at all (e.g. `/users/@handle`) when the host has no userinfo
-    of its own — accepted: failing closed on an ambiguous parse is the
-    point."""
+    Not fixed: a password containing any whitespace, and a string with no
+    `://`.
+    """
     def _scrub(m: "re.Match") -> str:
         raw = m.group(0)
         try:
             scheme = raw[: raw.index("://")]
             parsed = urllib.parse.urlsplit(raw)
-            netloc = parsed.netloc.rpartition("@")[2]
-            after_scheme = raw[len(scheme) + 3:]
-            boundary = len(after_scheme)
-            for stop_char in ("?", "#"):
-                idx = after_scheme.find(stop_char)
-                if idx != -1:
-                    boundary = min(boundary, idx)
-            if "@" in after_scheme[:boundary] and "@" not in parsed.netloc:
+            if "@" in parsed.path or "@" in parsed.query or "@" in parsed.fragment:
                 return "<url-redacted>"
+            netloc = parsed.netloc.rpartition("@")[2]
             return f"{scheme}://{netloc}{parsed.path}"
         except Exception:
             return "<url-redacted>"
     return _URL_RE.sub(_scrub, text)
 
 
-# ── Neo4j notification filter ────────────────────────────────────────────────
-#
-# The Neo4j driver logs every server notification on one logger. The readiness
-# and walk queries name properties and relationship types that a healthy graph
-# can lack, so the server answers each run with a "does not exist" notice and
-# the journal fills with them (fact:3775: optional properties and relations in
-# recurring Cypher queries produce tens of thousands of 01N51/01N52 notices a
-# day across the gateway, REM and NREM journals). This filter drops ONLY those
-# notices, for the names below. Every other notice still reaches the journal:
-# a DEPRECATION, or an absent name not listed here (a misspelt label, type or
-# property).
+# Readiness and walk queries name properties and relationship types a healthy
+# graph can lack, and the Neo4j driver logs every such notice, so expected-absent
+# names flood the journal (fact:3775: optional properties and relations in
+# recurring Cypher produce tens of thousands of 01N51/01N52 notices a day across
+# the gateway, REM and NREM journals). Only those notices, for the names below,
+# are dropped, and a deprecation or an absent name not listed here (a misspelt
+# label, type or property) still reaches the journal.
 
 NOTIFICATION_LOGGER = "neo4j.notifications"
 
@@ -301,17 +253,11 @@ EXPECTED_ABSENT_RELATIONSHIPS = frozenset({
 # (decision:3101: a timer or fixed limit enters only once shown needed and no
 # limit-free design works).
 
-# The driver (neo4j 6.2.0, neo4j/_async/work/result.py, _handle_warnings) logs
-# each notice as
-#     log_call("Received notification from DBMS server: %s",
-#              NotificationPrinter(notification, query, one_line=True))
-# at a level set by the notice's severity, and the printer renders
-#     <GqlStatusObject gql_status='…', status_description='…', position=…,
-#      raw_classification='…', …> for query: '…'
-# ⛔ The message is formatted lazily: read record.getMessage(), never
-# record.msg, which is only the template and would keep every notice.
-# The pattern is anchored at the start of the message, so it reads the notice's
-# own fields and never the query text that follows them.
+# The driver logs each notice lazily as "Received notification from DBMS
+# server: <GqlStatusObject …> for query: …" at the notice's severity. Read
+# record.getMessage(), never record.msg (msg is only the template and would
+# keep every notice), and match() anchors at the start, so it reads
+# the notice's fields and never the query text that follows.
 _NOTICE_RE = re.compile(
     r"Received notification from DBMS server: <GqlStatusObject "
     r"gql_status='(?P<gql_status>[^'\\]*)', "
