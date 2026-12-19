@@ -7,6 +7,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.17] - 2026-12-19
+
+This release changes no API: `API_VERSION` stays 7. It fixes two faults in the server's log handling.
+
+### Fixed
+- After the log writer's queue overflowed and dropped an old line, the writer could never finish closing, so a gateway shutdown waited on it without end. It now closes.
+- A logged URL could show part of a password that contained `?` or `#`, or an `@` before a `/`. A URL with `@` in its path, query or fragment is now written as `<url-redacted>`, which also hides harmless URLs with `@` in those parts. A password containing a space, and a string with no `://`, are still not covered.
+
+### Changed
+- Comments and docstrings in `log_hygiene.py` are shorter and match what the code does.
+
+Security dependencies were reviewed.
+
 ## [1.2.16] - 2026-12-18
 
 This release changes no API and no code behaviour: `API_VERSION` stays 7. It tells agents what a `source_ref` is.

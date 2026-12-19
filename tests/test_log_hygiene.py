@@ -7,6 +7,7 @@ AsyncLineWriter draining off the loop, ordering (no interleave), and the
 no-running-loop sync fallback.
 """
 
+import asyncio
 import json
 import os
 import stat
@@ -137,6 +138,24 @@ async def test_write_default_policy_still_drops_oldest_when_full(tmp_path):
     while not w._q.empty():
         remaining.append(w._q.get_nowait())
     assert remaining == ['{"n":1}', '{"n":2}', '{"n":"newest"}']  # oldest (n:0) evicted
+
+
+@pytest.mark.asyncio
+async def test_drop_oldest_eviction_lets_aclose_finish_and_keeps_the_newest_line(tmp_path):
+    """Two synchronous writes on a maxsize=1 writer evict the older line before
+    the drain runs, and aclose() must still finish (fact:4096: get_nowait
+    without task_done hung flush and aclose).
+    """
+    lh = _load()
+    target = tmp_path / "audit.jsonl"
+    writer = lh.AsyncLineWriter(str(target), maxsize=1)
+    writer.write("evicted-line")
+    writer.write("newest-line")
+    assert writer.dropped >= 1
+    await asyncio.wait_for(writer.aclose(), timeout=2)
+    text = target.read_text()
+    assert "newest-line" in text
+    assert "evicted-line" not in text
 
 
 # ── last_dropped_ts: WHEN the trail went incomplete ──────────────────────────
@@ -370,12 +389,45 @@ def test_nested_scheme_shaped_userinfo_fails_closed_not_leaked():
     assert out != raw
 
 
-def test_clean_url_with_at_sign_only_in_query_still_scrubs_query_and_keeps_no_at():
-    """A query-string "@" (dropped anyway, R-2) must never trip the F2 fail-
-    closed guard — only an "@" in the authority/path portion is ambiguous."""
+def test_at_sign_only_in_query_redacts_the_whole_match():
+    """Any "@" in the query redacts the whole match, harmless ones included,
+    because a "?" in a password pushes the userinfo "@" into the query.
+    """
     lh = _load()
     out = lh.scrub_url_credentials("http://host:8000/path?token=abc@def")
-    assert out == "http://host:8000/path"
+    assert out == "<url-redacted>"
+    assert "abc@def" not in out
+
+
+def test_query_at_after_userinfo_redacts_the_whole_match():
+    """A "?" before a later "@" used to echo the password fragment; the whole match is redacted."""
+    lh = _load()
+    out = lh.scrub_url_credentials("postgresql://u:FAKEab?cd@host/db")
+    assert out == "<url-redacted>"
+    assert "FAKEab" not in out
+
+
+def test_fragment_at_after_userinfo_redacts_the_whole_match():
+    """A "#" before a later "@" used to echo the password fragment; the whole match is redacted."""
+    lh = _load()
+    out = lh.scrub_url_credentials("postgresql://u:FAKEab#cd@host/db")
+    assert out == "<url-redacted>"
+    assert "FAKEab" not in out
+
+
+def test_at_in_netloc_and_path_redacts_the_whole_match():
+    """An "@" in the netloc and another in the path used to leave the password in the result."""
+    lh = _load()
+    out = lh.scrub_url_credentials("http://a@u:FAKEab/cd@host/x")
+    assert out == "<url-redacted>"
+    assert "FAKEab" not in out
+
+
+def test_ordinary_url_with_query_and_no_at_keeps_scheme_host_path():
+    """A query with no "@" is still dropped, and scheme, host and path stay."""
+    lh = _load()
+    out = lh.scrub_url_credentials("http://files.example:8080/reports/today?limit=10")
+    assert out == "http://files.example:8080/reports/today"
 
 
 def test_secure_path_uses_fchmod_not_a_separate_chmod_by_path(tmp_path):
