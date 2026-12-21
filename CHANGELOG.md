@@ -14,6 +14,7 @@ This release changes no API: `API_VERSION` stays 7. It fixes a fault found while
 ### Fixed
 - `check_config.py` could say the gateway would boot when it would refuse. A plaintext entry in `AGENT_TOKENS` was not checked. The gateway and `check_config.py` now run one shared list of startup checks, `run_startup_guards()`, so a check added later cannot be missed by either.
 - `check_config.py` now reports an error instead of a traceback when it cannot build the gateway environment picture or the backend declaration check, and an empty `GATEWAY_UNIT` now means the default unit everywhere in it.
+- `check_config.py` also reports the refusal for equal `SUPERSEDE_LOCK_KEY` and `BACKUP_ADVISORY_LOCK_KEY`, and `migrate_env.py` treats an empty `GATEWAY_UNIT` as the default unit.
 - `uninstall_framework.sh` no longer stops with "USER: unbound variable" when `USER` is unset.
 - `shared-memory/ops/README.md` described `check_config.py` wrongly in two places; `THIRD_PARTY.md` now lists PostgreSQL 17.12.
 

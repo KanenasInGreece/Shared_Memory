@@ -428,8 +428,8 @@ without ever booting it. Two phases:
   per configured LLM backend (url — credential-scrubbed, model, `n_ctx`,
   `max_output_tokens`, `priority`, `has_credential`) and then calls the gateway's own startup
   refusals through `run_startup_guards()`, the one list `hive_mind_proxy.main()` also calls.
-  Only the config refusals made before anything is built are covered; the advisory-lock-key check
-  inside the coordinator's start and the route check on the app are not. A malformed
+  It also checks that the two advisory lock keys differ, which the coordinator's start refuses otherwise.
+  The route check on the app is not covered. A malformed
   `LLM_BACKENDS_JSON` does not fail the import; it is reported as a refusal (exit 1). A `token_env` the unit supplies and this process cannot see is excluded
   with reason `token_missing`. Trust authenticated `/memory/telemetry` for the
   process roster. The note follows an excluded entry with that reason: it asks

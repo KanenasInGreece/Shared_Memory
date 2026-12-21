@@ -583,7 +583,7 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--capture-preimage", metavar="OUT_JSON")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--preimage", metavar="IN_JSON")
-    ap.add_argument("--gateway-unit", default=os.environ.get("GATEWAY_UNIT", DEFAULT_GATEWAY_UNIT))
+    ap.add_argument("--gateway-unit", default=os.environ.get("GATEWAY_UNIT") or DEFAULT_GATEWAY_UNIT)
     args = ap.parse_args(argv)
     if args.capture_preimage:
         return do_capture(args.capture_preimage, args.gateway_unit)

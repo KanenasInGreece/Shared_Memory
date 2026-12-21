@@ -648,6 +648,13 @@ def _phase_b_body(lines: list, proxy_logger, proxy_filter) -> "tuple[list[str], 
         detail = getattr(exc, "message", "") or ""
         lines.append("  WOULD REFUSE TO START: " + scrub_url_credentials(str(detail)))
         return lines, 1
+    # MemoryCoordinator.start() raises this one after the guard list, so it is not in run_startup_guards().
+    try:
+        from coordinator import require_distinct_advisory_lock_keys  # noqa: PLC0415
+        require_distinct_advisory_lock_keys()
+    except RuntimeError as exc:
+        lines.append("  WOULD REFUSE TO START: " + scrub_url_credentials(str(exc)))
+        return lines, 1
     closing = "  none — the gateway would boot with this configuration."
     if any_degraded_warnings:
         closing += (" ⚠ Degraded, not clean — an excluded backend or an empty roster "

@@ -363,3 +363,32 @@ def test_uninstall_dry_run_with_user_unset_has_no_unbound_variable(tmp_path):
     assert "unbound variable" not in text, text
     assert proc.returncode == 0, text
     assert f"disabled for {me} (re-enable" in proc.stdout
+
+
+# ── Findings closed after the review: the lock-key refusal and migrate_env's unit default ──
+
+def test_equal_advisory_lock_keys_report_would_refuse_to_start(monkeypatch):
+    """MemoryCoordinator.start() refuses when the supersede lock equals the backup lock; check_config must say so."""
+    import coordinator
+
+    class _Fake(_FakeProxyBase):
+        @staticmethod
+        def run_startup_guards():
+            return None
+
+    _use_fake_proxy(monkeypatch, _Fake)
+    monkeypatch.setattr(coordinator, "SUPERSEDE_LOCK_KEY", coordinator.BACKUP_ADVISORY_LOCK_KEY)
+    lines, code = check_config.phase_b_render()
+    body = "\n".join(lines)
+    assert code == 1
+    assert "WOULD REFUSE TO START" in body and "SUPERSEDE_LOCK_KEY" in body
+
+
+def test_migrate_env_empty_gateway_unit_means_the_default(monkeypatch):
+    """The --gateway-unit default uses the same 'empty means default' rule as check_config."""
+    import migrate_env
+    seen = []
+    monkeypatch.setenv("GATEWAY_UNIT", "")
+    monkeypatch.setattr(migrate_env, "do_capture", lambda out, unit: seen.append(unit) or 0)
+    migrate_env.main(["--capture-preimage", "/nonexistent/out.json"])
+    assert seen == [migrate_env.DEFAULT_GATEWAY_UNIT]
