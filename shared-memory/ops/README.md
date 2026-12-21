@@ -451,7 +451,7 @@ uv run --with aiohttp --with asyncpg --with httpx --with neo4j \
 | Code | Meaning |
 |---|---|
 | `0` | Config readable AND none of the gateway's startup refusals in `run_startup_guards()` would fire. |
-| `1` | Readable, but the gateway WILL refuse to start: a startup refusal fires, or Phase A found a FATAL `LLM_BACKENDS_JSON` declaration. A malformed `LLM_BACKENDS_JSON` is exit 1, not 2. |
+| `1` | Readable, but the gateway WILL refuse to start: a startup refusal fires, or Phase A found a FATAL `LLM_BACKENDS_JSON` declaration. A malformed `LLM_BACKENDS_JSON` is exit 1, not 2. A default run reaches this verdict only when Phase B imports; an import failure is exit 2. |
 | `2` | Could not read/render at all — an unreadable-but-PRESENT `.env`, a Phase-B import crash (a bad encoder URL, a missing daemon dependency), a unit file that is not UTF-8, or `hive_mind_proxy` no longer exposing `run_startup_guards`. An ABSENT `.env` is NOT exit 2. |
 
 A defined declaration that is unusable (bad JSON, a non-list, a missing or invalid `n_ctx` or `max_output_tokens`, or any other FATAL class) makes the gateway exit 78. This check reports the same class as exit 1, with `--phase-a-only` as well. There is no fallback pool. An absent key or `[]` is not FATAL: the gateway stays up and `llm_pool` is degraded with reason `no_backend_declared`.

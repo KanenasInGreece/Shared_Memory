@@ -66,6 +66,7 @@ def load_proxy(monkeypatch):
     """Sets env, then reloads coordinator (it fills the plaintext and reserved lists at import) and the proxy."""
     def _load(**env):
         monkeypatch.delenv("AGENT_TOKENS_FILE", raising=False)
+        monkeypatch.setenv("SECURE_ENV_FILE", "")
         for key in _ENV_KEYS:
             monkeypatch.delenv(key, raising=False)
         for key, value in env.items():
@@ -166,6 +167,7 @@ class _FakeProxyBase:
 def _use_fake_proxy(monkeypatch, fake):
     monkeypatch.setitem(sys.modules, "hive_mind_proxy", fake)
     monkeypatch.setenv("GATEWAY_UNIT", "sm-test-nonexistent-gateway.service")
+    monkeypatch.setenv("SECURE_ENV_FILE", "")
 
 
 def test_guard_text_with_a_credentialed_url_prints_scrubbed(monkeypatch):
@@ -179,7 +181,9 @@ def test_guard_text_with_a_credentialed_url_prints_scrubbed(monkeypatch):
     body = "\n".join(lines)
     assert code == 1
     assert "WOULD REFUSE TO START" in body
+    assert "FATAL: bad backend" in body
     assert "sekretpw" not in body
+    assert "operator" not in body
 
 
 def test_missing_run_startup_guards_is_exit_2_with_the_unknown_text(monkeypatch):
@@ -208,6 +212,7 @@ def test_entry_point_refuses_plaintext_agent_tokens_and_passes_a_clean_config(tm
     text = refused.stdout + refused.stderr
     assert refused.returncode == 1, text
     assert "WOULD REFUSE TO START" in refused.stdout
+    assert "plaintext" in refused.stdout
     assert "tok_plaintext_marker" not in text
 
     clean = _run_check_config(tmp_path, {"AGENT_TOKENS": f"claude:{_DIGEST}"})
@@ -255,10 +260,10 @@ def test_defect_a_pin_empty_gateway_unit_means_the_default_in_the_restart_line(m
 
 def test_defect_a_gateway_unit_is_read_in_one_place():
     with open(CHECK_CONFIG_PATH, encoding="utf-8") as fh:
-        assert fh.read().count('os.environ.get("GATEWAY_UNIT")') == 1
+        assert fh.read().count('os.environ.get("GATEWAY_UNIT"') == 1
 
 
-def test_defect_b_a_failed_migrate_env_import_reports_instead_of_crashing(monkeypatch):
+def test_defect_b_a_failed_migrate_env_import_returns_none_instead_of_crashing(monkeypatch):
     real_import = builtins.__import__
 
     def _fake(name, *a, **kw):
@@ -332,8 +337,10 @@ def test_defect_d_the_encoder_window_fallback_equals_the_table_value(monkeypatch
 
     _use_fake_proxy(monkeypatch, _Fake)
     monkeypatch.setattr(builtins, "__import__", _fake)
+    sentinel = {**framework_defaults.FRAMEWORK_DEFAULTS, "EMBED_MAX_CONTEXT_TOKENS": {**framework_defaults.FRAMEWORK_DEFAULTS["EMBED_MAX_CONTEXT_TOKENS"], "default": 4321}}
+    monkeypatch.setattr(check_config, "FRAMEWORK_DEFAULTS", sentinel)
     lines, code = check_config.phase_b_render()
-    default = framework_defaults.FRAMEWORK_DEFAULTS["EMBED_MAX_CONTEXT_TOKENS"]["default"]
+    default = 4321
     assert f"  required: {default} tokens (EMBED_MAX_CONTEXT_TOKENS)" in lines
     assert code == 0
 
