@@ -6,12 +6,12 @@ The framework itself is licensed under Apache-2.0 ([`LICENSE`](LICENSE)). Nothin
 by this repository: images are pulled by Docker Compose from their publishers, models are downloaded from
 Hugging Face, and Python packages are resolved by `uv` at run time.
 
-Last checked: **2026-08-25** (v0.9.55). Licences were read from each project's licence file or registry
+Last checked: **2026-12-20** (v1.2.18). Licences were read from each project's licence file or registry
 metadata at that date, not recalled.
 
 | Component | Version pinned / used | Licence | Coupling |
 |---|---|---|---|
-| PostgreSQL | 17.11 | PostgreSQL Licence | separate process (TCP) |
+| PostgreSQL | 17.12 (a host that pulled `pgvector/pgvector:0.8.7-pg17` before its 2026-11-12 rebuild runs 17.11) | PostgreSQL Licence | separate process (TCP) |
 | pgvector | 0.8.7 | PostgreSQL Licence | extension inside PostgreSQL |
 | Neo4j Community Edition | 5.26.34 (LTS) | **GPLv3** | separate process, reached over Bolt through the Apache-2.0 driver; image pulled by Compose |
 | APOC | loaded by the Neo4j container at start | Apache-2.0 | plugin inside Neo4j |

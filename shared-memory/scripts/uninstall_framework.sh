@@ -109,7 +109,7 @@ echo
 echo "WILL BE REMOVED:"
 [[ -f "$UNIT_PATH" ]] && echo "  systemd unit      $UNIT_PATH" || echo "  systemd unit      (not installed)"
 [[ -f "$DROP_IN" ]] && echo "  restart drop-in   $DROP_IN" || echo "  restart drop-in   (not installed)"
-echo "  systemd linger    disabled for $USER (re-enable with loginctl enable-linger)"
+echo "  systemd linger    disabled for ${USER:-$(id -un)} (re-enable with loginctl enable-linger)"
 if [[ ${#SKILL_DIRS[@]} -eq 0 ]]; then
     echo "  agent skills      (none found)"
 else
@@ -211,12 +211,12 @@ elif command -v systemctl >/dev/null 2>&1; then
     systemctl --user daemon-reload 2>/dev/null || true
     grn "  ✓ unit stopped, disabled and removed"
     # install_service.sh enables linger the same way and needs the same sudo fallback. A silent failure would leave a state the install would not have produced.
-    if loginctl disable-linger "$USER" >/dev/null 2>&1; then
+    if loginctl disable-linger "${USER:-$(id -un)}" >/dev/null 2>&1; then
         grn "  ✓ linger disabled"
-    elif sudo -n loginctl disable-linger "$USER" >/dev/null 2>&1; then
+    elif sudo -n loginctl disable-linger "${USER:-$(id -un)}" >/dev/null 2>&1; then
         grn "  ✓ linger disabled (via sudo -n, as install enables it)"
     else
-        ylw "  ! could not disable linger — run: sudo loginctl disable-linger $USER"
+        ylw "  ! could not disable linger — run: sudo loginctl disable-linger ${USER:-$(id -un)}"
     fi
 else
     ylw "  ! systemctl not found — nothing to stop"

@@ -4492,15 +4492,24 @@ async def _drain_watchdogs_and_daemons(
     _revoke_daemon_token(_REM_DAEMON_AGENT_NAME)
 
 
-async def main() -> None:
-    # A plaintext AGENT_TOKENS entry refuses startup, before anything else stands up. This is the real entrypoint, so the check lives here.
+def run_startup_guards() -> None:
+    """Every config refusal the gateway makes before it builds anything, in startup order.
+
+    main() and check_config.py both call this one list, so a guard added here cannot be
+    forgotten by either. Each refusal raises SystemExit (exit 78).
+    """
+    # A plaintext AGENT_TOKENS entry refuses startup, before anything else stands up.
     require_no_plaintext_agent_tokens()
     require_reserved_daemon_names()
-    # A malformed LLM_BACKENDS_JSON refuses startup here, not at import. check_config stays able to report it (decision:1824 item 9).
+    # A malformed LLM_BACKENDS_JSON refuses startup here, not at import. check_config stays able to report it (decision:1824 item 9, import stays quiet so a bad file can be reported).
     require_llm_backends_json_parses("hive_mind_proxy")
     require_no_backend_url_credentials()
     require_auth_when_provider_keys_configured()
     require_valid_llm_routing_config()
+
+
+async def main() -> None:
+    run_startup_guards()
 
     PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8888
 

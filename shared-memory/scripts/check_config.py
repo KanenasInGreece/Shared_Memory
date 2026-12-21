@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render effective framework config and whether the gateway would boot; never starts the gateway.
 
-Phase A is stdlib-only (survives a coordinator import crash). Phase B needs daemon deps. Exit 0 = readable and would boot, 1 = readable but boot would refuse, 2 = could not render. Not wired into preflight.sh (different 0/1 contract; needs shared-memory/.env).
+Phase A is stdlib-only (survives a coordinator import crash). Phase B needs daemon deps. Exit 0 = readable and would boot, 1 = readable but boot would refuse, 2 = could not render. Not wired into preflight.sh (different 0/1 contract). A missing shared-memory/.env is allowed: it renders the shell environment alone and says so; only an unreadable or unparseable one is exit 2.
 """
 import argparse
 import importlib.util
@@ -60,6 +60,19 @@ def _render_exception(exc: BaseException, hint: str) -> str:
     if isinstance(exc, _SAFE_TO_SHOW_MESSAGE):
         return f"{type_name}: {scrub_url_credentials(str(exc))}"
     return f"{type_name} — {hint}"
+
+
+_FALLBACK_GATEWAY_UNIT = "hive-mind-gateway.service"
+
+
+def _gateway_unit_name() -> str:
+    """The gateway unit to query. An unset or empty GATEWAY_UNIT means the default, as in the shell scripts' ${GATEWAY_UNIT:-default}."""
+    try:
+        import migrate_env  # noqa: PLC0415
+        default = migrate_env.DEFAULT_GATEWAY_UNIT
+    except Exception:
+        default = _FALLBACK_GATEWAY_UNIT
+    return os.environ.get("GATEWAY_UNIT") or default
 
 
 def _idiom_for(key: str) -> str:
@@ -206,7 +219,12 @@ def phase_a_render() -> "tuple[list[str], bool]":
     """
     lines: list[str] = []
     lines.append("== Phase A — environment ==")
-    saved = _push_gateway_picture()
+    try:
+        saved = _push_gateway_picture()
+    except Exception as exc:
+        lines.append("ERROR: the gateway environment picture could not be built — "
+                     + _render_exception(exc, _PHASE_A_EXCEPTION_HINT))
+        return lines, False
     try:
         if _unit_file_error:
             lines.append(_unit_file_error)
@@ -257,7 +275,13 @@ def _phase_a_render_body(lines: list) -> "tuple[list[str], bool]":
         has_cred = secure_env.get_secret(name) is not None
         lines.append(f"  {name:<20} has_credential={has_cred}")
 
-    shape_lines = _phase_a_declaration_lines()
+    try:
+        shape_lines = _phase_a_declaration_lines()
+    except Exception as exc:
+        lines.append("")
+        lines.append("ERROR: the LLM_BACKENDS_JSON declaration check failed — "
+                     + _render_exception(exc, _PHASE_A_EXCEPTION_HINT))
+        return lines, False
     if shape_lines:
         lines.append("")
         lines.extend(shape_lines)
@@ -312,9 +336,13 @@ def _unit_loaded_picture() -> "tuple[dict, bool] | None":
     shell picture.
     """
     global _unit_file_error
-    import migrate_env
     _unit_file_error = None
-    unit = os.environ.get("GATEWAY_UNIT", migrate_env.DEFAULT_GATEWAY_UNIT)
+    try:
+        import migrate_env  # noqa: PLC0415
+    except Exception:
+        # Without migrate_env the unit cannot be queried; the shell picture remains.
+        return None
+    unit = _gateway_unit_name()
     try:
         query = migrate_env.query_gateway_unit(unit)
     except Exception:
@@ -450,7 +478,7 @@ def _restart_prevent_line() -> "str | None":
     systemctl = shutil.which("systemctl")
     if systemctl is None:
         return None
-    unit = os.environ.get("GATEWAY_UNIT") or "hive-mind-gateway.service"
+    unit = _gateway_unit_name()
     try:
         proc = subprocess.run(
             [systemctl, "--user", "show", unit, "-p", "LoadState", "-p", "RestartPreventExitStatus"],
@@ -492,7 +520,15 @@ def phase_b_render() -> "tuple[list[str], int]":
     proxy_logger = logging.getLogger("hive-proxy")
     proxy_logger.addFilter(proxy_filter)
     # The picture stays until this function returns. require_auth, the census, and the hidden-credential note read os.environ after the import.
-    saved = _push_gateway_picture()
+    try:
+        saved = _push_gateway_picture()
+    except Exception as exc:
+        proxy_logger.removeFilter(proxy_filter)
+        lines.append("")
+        lines.append("== Phase B — backends ==")
+        lines.append("UNAVAILABLE — gateway environment picture failed: "
+                     + _render_exception(exc, _PHASE_B_EXCEPTION_HINT))
+        return lines, 2
     try:
         if _unit_file_error:
             lines.append(_unit_file_error)
@@ -540,7 +576,7 @@ def _phase_b_body(lines: list, proxy_logger, proxy_filter) -> "tuple[list[str], 
                 name for name in token_env_names
                 if secure_env.token_env_is_variable_name(name) and not secure_env.get_secret(name)
             ]
-            unit_name = os.environ.get("GATEWAY_UNIT") or migrate_env.DEFAULT_GATEWAY_UNIT
+            unit_name = _gateway_unit_name()
             unit_q = migrate_env.query_gateway_unit(unit_name)
             hidden = migrate_env.hidden_credentials(unit_q, unseen)
             if hidden:
@@ -574,7 +610,7 @@ def _phase_b_body(lines: list, proxy_logger, proxy_filter) -> "tuple[list[str], 
         import dream_telemetry as dt
         req = dt.EMBED_MAX_CONTEXT_TOKENS
     except Exception:
-        req = 8192
+        req = FRAMEWORK_DEFAULTS["EMBED_MAX_CONTEXT_TOKENS"]["default"]
     lines.append(f"  required: {req} tokens (EMBED_MAX_CONTEXT_TOKENS)")
 
     try:
@@ -597,28 +633,27 @@ def _phase_b_body(lines: list, proxy_logger, proxy_filter) -> "tuple[list[str], 
     lines.append("")
     lines.append("Gateway startup refusals (calling the gateway's own guard functions):")
 
-    # Call the gateway's guards, never re-implement them. A renamed one means boot
-    # cannot be judged, so report it and return 2.
-    require_auth = getattr(proxy, "require_auth_when_provider_keys_configured", _MISSING)
-    require_routing = getattr(proxy, "require_valid_llm_routing_config", _MISSING)
-    missing_guards = [name for name, fn in (
-        ("require_auth_when_provider_keys_configured", require_auth),
-        ("require_valid_llm_routing_config", require_routing),
-    ) if fn is _MISSING]
-    if missing_guards:
-        lines.append("  UNKNOWN — hive_mind_proxy no longer exposes " + ", ".join(missing_guards)
-                     + "; update check_config.py to match its current guard functions")
+    # Call the gateway's one list of startup refusals, never re-implement it. A renamed
+    # list means boot cannot be judged, so report it and return 2.
+    run_guards = getattr(proxy, "run_startup_guards", _MISSING)
+    if run_guards is _MISSING:
+        lines.append("  UNKNOWN — hive_mind_proxy no longer exposes run_startup_guards"
+                     "; update check_config.py to match its current guard functions")
         return lines, 2
 
     try:
-        require_auth()
-        require_routing()
-        from coordinator import require_reserved_daemon_names
-        require_reserved_daemon_names()
+        run_guards()
     except SystemExit as exc:
-        # The guards' messages carry no raw URL; this scrub covers a future change.
+        # A guard message can quote a configured URL; scrub it before printing.
         detail = getattr(exc, "message", "") or ""
         lines.append("  WOULD REFUSE TO START: " + scrub_url_credentials(str(detail)))
+        return lines, 1
+    # MemoryCoordinator.start() raises this one after the guard list, so it is not in run_startup_guards().
+    try:
+        from coordinator import require_distinct_advisory_lock_keys  # noqa: PLC0415
+        require_distinct_advisory_lock_keys()
+    except RuntimeError as exc:
+        lines.append("  WOULD REFUSE TO START: " + scrub_url_credentials(str(exc)))
         return lines, 1
     closing = "  none — the gateway would boot with this configuration."
     if any_degraded_warnings:
@@ -642,7 +677,12 @@ def main(argv: "list[str] | None" = None) -> int:
         return 2
     if args.phase_a_only:
         # Declaration fatals are exit 1. An unreadable env already returned 2.
-        return 1 if secure_env.llm_declaration_errors(_gateway_picture()) else 0
+        try:
+            return 1 if secure_env.llm_declaration_errors(_gateway_picture()) else 0
+        except Exception as exc:
+            print("ERROR: the gateway environment picture could not be built — "
+                  + _render_exception(exc, _PHASE_A_EXCEPTION_HINT))
+            return 2
 
     b_lines, code = phase_b_render()
     for line in b_lines:

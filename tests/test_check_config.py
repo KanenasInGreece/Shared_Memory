@@ -30,6 +30,9 @@ SCRIPT_PATH = os.path.join(
 
 def _run(args=(), env_overrides=None, tmp_path=None, python_flags=(), timeout=30, env_unset=()):
     env = dict(os.environ)
+    # A plaintext AGENT_TOKENS left in the environment by another test is now a startup refusal; a test that wants auth sets it.
+    for leaked in ("AGENT_TOKENS", "AGENT_TOKENS_FILE"):
+        env.pop(leaked, None)
     env.setdefault("SECURE_ENV_FILE", "")
     env["GATEWAY_UNIT"] = "sm-test-nonexistent-gateway.service"
     if tmp_path is not None:
@@ -404,7 +407,7 @@ def test_r_b_announce_absent_when_private_ok_is_explicit(tmp_path):
 
 def test_m5_announce_on_a_credentialed_backend_with_neither_roles_nor_private_ok(tmp_path):
     """A credentialed entry with no roles is in the roster. The key stays out of the report."""
-    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:tok_abc",
+    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:sha256:" + "a" * 64,
                                 "DEEPSEEK_API_KEY": "sk-test",
                                 "LLM_BACKENDS_JSON":
                                     '[{"url":"https://api.deepseek.com/v1","token_env":"DEEPSEEK_API_KEY", "n_ctx": 8192, "max_output_tokens": 2048}]'},
@@ -420,7 +423,7 @@ def test_m5_announce_on_a_credentialed_backend_with_neither_roles_nor_private_ok
 
 
 def test_m5_announce_absent_when_roles_are_declared(tmp_path):
-    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:tok_abc",
+    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:sha256:" + "a" * 64,
                                 "DEEPSEEK_API_KEY": "sk-test",
                                 "LLM_BACKENDS_JSON":
                                     '[{"url":"https://api.deepseek.com/v1","token_env":"DEEPSEEK_API_KEY",'
@@ -471,7 +474,7 @@ def test_p5_announce_absent_on_an_undeclared_backend(tmp_path):
 
 
 def test_no_degraded_warning_qualifier_on_a_fully_explicit_clean_fleet(tmp_path):
-    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:tok_abc",
+    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:sha256:" + "a" * 64,
                                 "LLM_BACKENDS_JSON": '[{"url":"http://a:5000","private_ok":true, "n_ctx": 8192, "max_output_tokens": 2048}]'},
                 tmp_path=tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -735,7 +738,7 @@ def test_proxy_bind_idiom_comes_from_the_framework_defaults_table():
 #    _chmod_created_ancestors import guard (hive_mind_proxy.py:39-56). ─────
 
 class _FakeProxyMissingGuardFunctions:
-    """A stand-in 'hive_mind_proxy' module missing BOTH guard functions —
+    """A stand-in 'hive_mind_proxy' module missing run_startup_guards —
     everything else present, isolating that guard."""
     LLM_BACKENDS = []
     LLM_BACKEND_MODELS = {}
@@ -769,8 +772,7 @@ def test_missing_guard_functions_degrade_to_exit_2_not_a_crash(monkeypatch):
     body = "\n".join(lines)
     assert code == 2
     assert "UNKNOWN" in body
-    assert "require_auth_when_provider_keys_configured" in body
-    assert "require_valid_llm_routing_config" in body
+    assert "run_startup_guards" in body
 
 
 # ── Mutation check: the Phase-B except Exception wrapper actually guards ───

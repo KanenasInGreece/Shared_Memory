@@ -73,6 +73,10 @@ A crafted `Host` header containing `/`, `?`, or `#` causes Starlette to misparse
 
 PostgreSQL stays at 17.11 inside `pgvector/pgvector:0.8.6-pg17` and pgvector stays at 0.8.6, both still the current releases, and `pip-audit` reports no advisory on `requirements.lock`, `requirements-gateway.lock`, or `requirements-mcp.lock`, whose floors already match those pins. That held on 2026-09-23. The 2026-10-25 sweep below moves both images and the locks.
 
+### Dependency sweep (2026-12-21, v1.2.19)
+
+All 100 pinned Python packages (three locks plus the connector's inline block) were checked against OSV: no advisory. No image pin moves; the 2026-12-20 image check (Neo4j 5.26.34, PostgreSQL 17.12 behind the rebuilt `pgvector/pgvector:0.8.7-pg17` tag) stands.
+
 ### Dependency sweep (2026-12-20, v1.2.18)
 
 The container images were checked against vendor notes. **Neo4j moves from 5.26.32 to 5.26.34** to fix CVE-2026-8484 (the jansi library, removed in 5.26.34) and CVE-2026-118259 (google-cloud-storage). This updates `shared-memory/ops/postgres_neo4j_limits.yaml` and `THIRD_PARTY.md`. Neo4j 5.26.35 also fixes CVE-2026-119078, but it was skipped because it had not reached the 14-day age floor. The `pgvector/pgvector:0.8.7-pg17` tag was rebuilt with PostgreSQL 17.12; a host that pulled it earlier still runs 17.11 until the image is pulled again. The vLLM image (`intel/vllm:0.21.0-xpu`) has no newer Intel build and the upstream advisories against it remain open; its ports are bound to loopback.
