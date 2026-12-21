@@ -138,7 +138,7 @@ def _short(value: Any, cap: int = 200) -> str:
 
 
 # FRAMEWORK_VERSION is the build string and may drift.
-FRAMEWORK_VERSION = "1.2.18"
+FRAMEWORK_VERSION = "1.2.19"
 # API_VERSION is the wire contract; bump only when shape, auth, routes, or a monitor
 # contract change breaks older clients. v6: entries carry text, text_is, full_record.
 API_VERSION = 7
@@ -242,7 +242,7 @@ def require_unprotected_paths_are_plain_routes(router) -> None:
 
 # Parse accepts plaintext so boot can name the agents; require_no_plaintext_agent_tokens() then refuses.
 _PLAINTEXT_AGENT_TOKENS_SEEN: list[str] = []
-# rem_daemon and consolidation are minted by the gateway. Collect here; main() refuses. Import must not raise.
+# rem_daemon and consolidation are minted by the gateway. Collect here; run_startup_guards() in hive_mind_proxy refuses. Import must not raise.
 _RESERVED_DAEMON_NAMES = frozenset({"rem_daemon", "consolidation"})
 _RESERVED_DAEMON_NAMES_SEEN: list[str] = []
 
@@ -322,8 +322,8 @@ AUTH_CONFIGURED_AT_STARTUP: bool = bool(_AGENT_TOKENS)
 def require_no_plaintext_agent_tokens() -> None:
     """FATAL, one line, naming the fix (RULED, Xenofon, 2026-08-14): from
     v0.9.3 the gateway refuses to start when AGENT_TOKENS carries even one
-    legacy plaintext entry. Call this from hive_mind_proxy.main() ONLY —
-    the actual gateway entrypoint — never at bare import time, matching
+    legacy plaintext entry. Call this from hive_mind_proxy.run_startup_guards()
+    ONLY (main() and check_config both run it) — never at bare import time, matching
     secure_env.require_db_credentials()'s established pattern: every test
     in this repo imports coordinator.py, and many do so against a
     plaintext-configured AGENT_TOKENS on purpose (test_auth.py's whole

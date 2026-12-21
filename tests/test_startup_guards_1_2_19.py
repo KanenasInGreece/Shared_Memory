@@ -65,6 +65,7 @@ def _called_names(func_node):
 def load_proxy(monkeypatch):
     """Sets env, then reloads coordinator (it fills the plaintext and reserved lists at import) and the proxy."""
     def _load(**env):
+        monkeypatch.delenv("AGENT_TOKENS_FILE", raising=False)
         for key in _ENV_KEYS:
             monkeypatch.delenv(key, raising=False)
         for key, value in env.items():
@@ -140,7 +141,7 @@ def test_the_guard_list_passes_a_clean_config(load_proxy):
 
 
 def test_reserved_name_message_comes_before_the_json_message(load_proxy):
-    """The gateway's order puts the reserved-name refusal first, and check_config now prints that same first refusal."""
+    """The gateway's order puts the reserved-name refusal first, so the first refusal check_config prints is that one (the entry-point test below runs the real script)."""
     proxy = load_proxy(AGENT_TOKENS=f"rem_daemon:{_DIGEST}", LLM_BACKENDS_JSON="{not json")
     message = _refusal(proxy)
     assert "reserved daemon identities" in message
@@ -236,7 +237,8 @@ def test_defect_a_empty_gateway_unit_means_the_default_in_the_unit_query(monkeyp
     assert seen == [migrate_env.DEFAULT_GATEWAY_UNIT]
 
 
-def test_defect_a_empty_gateway_unit_means_the_default_in_the_restart_line(monkeypatch):
+def test_defect_a_pin_empty_gateway_unit_means_the_default_in_the_restart_line(monkeypatch):
+    """A regression pin: the restart line already used the default; this keeps it on the shared rule."""
     import migrate_env
     seen = []
     monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/systemctl")
