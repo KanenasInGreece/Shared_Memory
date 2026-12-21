@@ -30,6 +30,9 @@ SCRIPT_PATH = os.path.join(
 
 def _run(args=(), env_overrides=None, tmp_path=None, python_flags=(), timeout=30, env_unset=()):
     env = dict(os.environ)
+    # A plaintext AGENT_TOKENS left in the environment by another test is now a startup refusal; a test that wants auth sets it.
+    for leaked in ("AGENT_TOKENS", "AGENT_TOKENS_FILE"):
+        env.pop(leaked, None)
     env.setdefault("SECURE_ENV_FILE", "")
     env["GATEWAY_UNIT"] = "sm-test-nonexistent-gateway.service"
     if tmp_path is not None:
