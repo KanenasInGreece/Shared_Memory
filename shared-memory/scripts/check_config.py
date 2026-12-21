@@ -5,7 +5,6 @@ Phase A is stdlib-only (survives a coordinator import crash). Phase B needs daem
 """
 import argparse
 import importlib.util
-import json
 import logging
 import math
 import os
@@ -39,8 +38,8 @@ ENV_ROW_ORDER = (
     "EMBED_MAX_CHARS",
 )
 
-# ── Exception rendering (SEC-HIGH, fold round) — see the module docstring's
-#    "Exception rendering" section for the full policy this implements. ────
+# An exception's own message can quote a secret, so only the ImportError family shows it
+# (fact:1834: raw exception messages could print tokens).
 
 _SAFE_TO_SHOW_MESSAGE = (ImportError, ModuleNotFoundError)
 _PHASE_A_EXCEPTION_HINT = "inspect shared-memory/.env for a malformed or unreadable line"
@@ -52,14 +51,11 @@ _PHASE_B_EXCEPTION_HINT = ("inspect LLM_BACKENDS_JSON, or EMBEDDER_URL/RERANKER_
 
 
 def _render_exception(exc: BaseException, hint: str) -> str:
-    """Renders `exc` for output WITHOUT ever risking a secret in its own
-    str() reaching the terminal. type(exc).__name__ is ALWAYS shown. Only
-    ImportError/ModuleNotFoundError (dependency-resolution messages, which
-    carry no config payload) get their str() shown too — scrubbed through
-    scrub_url_credentials regardless, belt-and-braces. Every other type
-    renders its type name plus `hint` — NEVER its own message, which can
-    embed a raw .env line or a raw LLM_BACKENDS_JSON fragment (i.e. a
-    secret) depending on where it originated."""
+    """Names the type; shows the message, scrubbed, only for the ImportError family.
+
+    Every other type shows `hint` and NEVER its own message, which can embed a raw .env
+    line or LLM_BACKENDS_JSON fragment.
+    """
     type_name = type(exc).__name__
     if isinstance(exc, _SAFE_TO_SHOW_MESSAGE):
         return f"{type_name}: {scrub_url_credentials(str(exc))}"
@@ -67,18 +63,14 @@ def _render_exception(exc: BaseException, hint: str) -> str:
 
 
 def _idiom_for(key: str) -> str:
-    """The row's own 'idiom' field — every row ENV_ROW_ORDER names carries
-    one (see framework_defaults.py's module docstring). No special-casing
-    here any more: a KeyError on a row that lacks one is a genuine bug in
-    ENV_ROW_ORDER (a key added there without an idiom in the table), not a
-    condition this function should paper over."""
+    """The row's 'idiom'. A KeyError means ENV_ROW_ORDER names a row without one; do
+    not special-case it here."""
     return FRAMEWORK_DEFAULTS[key]["idiom"]
 
 
-# Module-level encoder window float()/int() env reads of dream_telemetry.py, in module order. A parse failure
-# in any of them stops the gateway at import, so _gateway_embed_values names the first to raise.
-# A non-finite EMBED_CHARS_PER_TOKEN (nan, inf, 1e309) counts too: it is the only float fed to
-# the derived int((ctx - reserve) * ratio) and int(reserve * ratio), which raise on it.
+# dream_telemetry.py's import-time float()/int() env reads, in module order; a failure
+# stops the gateway. Non-finite EMBED_CHARS_PER_TOKEN (nan, inf, 1e309) fails too,
+# because the int() of values derived from it raises.
 _DREAM_TELEMETRY_PARSES = (
     ("EMBED_MAX_CONTEXT_TOKENS", int), ("EMBED_CHARS_PER_TOKEN", float),
     ("EMBED_MAX_CHARS", int), ("RERANK_MAX_DOC_CHARS", int),
@@ -89,11 +81,13 @@ _GATEWAY_BIND_DEFAULT = "127.0.0.1"
 
 
 def _gateway_embed_values() -> "tuple[dict | None, str | None]":
-    """What the gateway's own dream_telemetry resolves for the four embed values, as
-    (values, None); or (None, name) when importing it fails, name being the env variable
-    whose parse raised (None if unknown). Loads a PRIVATE copy never put in sys.modules, so
-    the shared module that Phase B, coordinator and encoder_window read is never reloaded
-    or half-updated. Call after load_split_env(): the module reads os.environ at import."""
+    """The gateway's own four embed values as (values, None), or (None, name) if its
+    dream_telemetry import fails; name is the env variable that failed, or None.
+
+    Call after load_split_env(): the module reads os.environ at import. NEVER put the
+    private copy in sys.modules: reloading the shared module could leave it
+    half-updated (fact:3230).
+    """
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dream_telemetry.py")
     try:
         spec = importlib.util.spec_from_file_location("_check_config_dream_telemetry", path)
@@ -116,9 +110,7 @@ def _gateway_embed_values() -> "tuple[dict | None, str | None]":
 
 
 def _encoder_base_problem(base: str) -> str:
-    """Why coordinator._encoder_url would refuse the already-stripped `base` at import ('' if
-    it would not): a query or fragment (normalize_encoder_base), or a scheme other than
-    http/https."""
+    """Why the gateway would refuse stripped `base` at import; '' if it would not."""
     try:
         parsed = urllib.parse.urlsplit(base)
     except ValueError:
@@ -131,14 +123,12 @@ def _encoder_base_problem(base: str) -> str:
 
 
 def _verdict(key: str, gateway: "tuple[dict | None, str | None] | None" = None) -> dict:
-    """The three-valued state for `key`, plus the value THIS process would
-    actually resolve — mirroring the real consumer site's own idiom exactly
-    (never normalised). An 'or' vs 'get' difference is the consumer's own
-    idiom, not a bug to silently fix. Rows whose consumer does more than get/or (the embed
-    values, PROXY_BIND, the encoder URLs) take the
-    consumer's own result, or name why the gateway would not start, in `note`
-    ('' when there is nothing to add). `gateway` is _gateway_embed_values()'s
-    result; omitted, it is computed here."""
+    """State and effective value of `key`, resolved as its real consumer resolves it.
+
+    Do not "fix" an 'or' versus 'get' difference: it is the consumer's idiom. `note`
+    names a fallback, derivation or startup refusal, else ''; `gateway` defaults to
+    _gateway_embed_values().
+    """
     default = FRAMEWORK_DEFAULTS[key]["default"]
     idiom = _idiom_for(key)
     raw = os.environ.get(key)
@@ -201,45 +191,19 @@ def _verdict(key: str, gateway: "tuple[dict | None, str | None] | None" = None) 
     return {"key": key, "state": state, "idiom": idiom, "effective": effective, "note": note}
 
 
-def _redact_token_env_keys(text: str) -> str:
-    """A token_env value that is not a variable name is omitted from the report."""
-    try:
-        data = json.loads(text)
-    except (json.JSONDecodeError, ValueError):
-        return text
-    if not isinstance(data, list):
-        return text
-    changed = False
-    for entry in data:
-        if not isinstance(entry, dict):
-            continue
-        name = entry.get("token_env")
-        if isinstance(name, str) and name and not secure_env.token_env_is_variable_name(name):
-            entry["token_env"] = "<not a variable name>"
-            changed = True
-    if not changed:
-        return text
-    return json.dumps(data)
-
-
 def _secret_names() -> "list[str]":
-    """Every secret-classified name Phase A can see BEFORE any daemon
-    import: the fixed KNOWN_SECRET_NAMES list plus every LLM_BACKENDS_JSON
-    token_env name secure_env.load_split_env() discovered while parsing
-    the .env file — see secure_env.py's own precedence statement."""
+    """Secret names Phase A knows without a daemon import: the fixed list plus the
+    token_env names and *_FILE stems found in env pictures and the .env."""
     return sorted(secure_env.KNOWN_SECRET_NAMES | secure_env._dynamic_secret_names)
 
 
 def phase_a_render() -> "tuple[list[str], bool]":
-    """Returns (lines, ok). ok is False for ANY failure reading/resolving
-    shared-memory/.env — SEC-HIGH fold-round fix: this used to catch only
-    OSError (an unreadable file); broadened to Exception, because secure_
-    env.load_split_env() can also raise a ValueError that quotes the
-    OFFENDING .env LINE verbatim in its own message (i.e. a raw secret),
-    and an unhandled exception of any other type would print that via a
-    traceback. secure_env._select_env_file() itself now runs INSIDE this
-    same try (QA Q3, fold round) — "crash-proof by construction" meant the
-    whole of Phase A's env access, not just the read call afterward."""
+    """Returns (lines, ok); ok is False if a unit file is not UTF-8 or the .env cannot be
+    read or parsed.
+
+    The .env read catches Exception, never only OSError: a parse error can quote a raw
+    .env line (a secret), which a traceback would print.
+    """
     lines: list[str] = []
     lines.append("== Phase A — environment ==")
     saved = _push_gateway_picture()
@@ -272,8 +236,6 @@ def _phase_a_render_body(lines: list) -> "tuple[list[str], bool]":
     for key in ENV_ROW_ORDER:
         v = _verdict(key, gateway)
         effective = scrub_url_credentials(str(v["effective"]))
-        if key == "LLM_BACKENDS_JSON":
-            effective = _redact_token_env_keys(effective)
         suffix = f"  ({v['note']})" if v["note"] else ""
         lines.append(f"  {key:<28} {v['state']:<20} -> {effective!r}  [idiom={v['idiom']}]{suffix}")
     if gateway[0] is None and gateway[1] is None:
@@ -284,13 +246,8 @@ def _phase_a_render_body(lines: list) -> "tuple[list[str], bool]":
 
     lines.append("")
     lines.append("Credentials (boolean only — the value is never rendered):")
-    # Fix round QA finding 7: D.2 (SEC round) now stores every discovered
-    # token_env name CANONICALLY (upper-cased) in _dynamic_secret_names —
-    # correct for classification, but a name declared lowercase in the
-    # operator's own .env/JSON (e.g. "token_env": "openrouter_cred") is
-    # rendered here as OPENROUTER_CRED, a spelling that appears nowhere in
-    # their config. Noted explicitly so the census stays honest about what
-    # it shows, rather than silently implying an exact-spelling match.
+    # Discovered token_env names are stored upper-cased, so a lowercase one in the
+    # operator's config displays differently. The printed line says so.
     lines.append("  (names below are CANONICAL/upper-cased — a lowercase-"
                   "declared token_env spelling is normalised for display)")
     for name in _secret_names():
@@ -324,9 +281,10 @@ def _picture_llm_json(picture: dict) -> str:
 
 
 def _remember_picture_secrets(*pictures: dict) -> None:
-    """A token_env name and a *_FILE stem are secret before the picture is copied.
+    """Marks token_env names and *_FILE stems secret before a picture is copied.
 
-    The copy runs before load_split_env, so a name with no secret suffix is still ordinary config. systemctl and busctl inherit this process.
+    The copy runs before load_split_env, so an unmarked secret would be copied into
+    os.environ, which systemctl and busctl inherit.
     """
     flag = secure_env._llm_backends_json_parse_failed
     found: set[str] = set()
@@ -349,7 +307,10 @@ def _remember_picture_secrets(*pictures: dict) -> None:
 
 
 def _unit_loaded_picture() -> "tuple[dict, bool] | None":
-    """(picture, hide_shell_only). None when the query raised: the shell picture stands, and nothing is printed."""
+    """(picture, hide_shell_only), or None if the unit query raises or a unit file is not
+    UTF-8. The latter also sets _unit_file_error, so callers abort instead of using the
+    shell picture.
+    """
     global _unit_file_error
     import migrate_env
     _unit_file_error = None
@@ -379,9 +340,11 @@ def _unit_loaded_picture() -> "tuple[dict, bool] | None":
 
 
 def _gateway_picture() -> dict:
-    """What migrate_env --apply validates.
+    """What migrate_env --apply validates: a loaded unit's own environment and the
+    secure env file, without the operator shell.
 
-    A loaded unit (systemctl show returned an Id) is that unit's Environment= and EnvironmentFile=, then the secure env file. The operator shell is not part of it. A check with no loaded unit is this process, so the shell remains visible underneath. PATH and HOME stay the process's.
+    With no loaded unit the shell stays visible underneath; PATH and HOME are always
+    this process's.
     """
     loaded = _unit_loaded_picture()
     if loaded is None:
@@ -393,9 +356,10 @@ _PICTURE_ABSENT = object()
 
 
 def _push_picture(picture: dict, hide_absent: "tuple[str, ...]" = ()) -> dict:
-    """Copy non-secret picture keys into os.environ so a gateway import sees the same file the declaration check read.
+    """Copies non-secret picture keys into os.environ for a gateway import.
 
-    hide_absent names shell keys a loaded unit did not set. Those are removed for the duration of the check and restored by _pop_picture.
+    hide_absent names shell keys a loaded unit did not set; they are removed until
+    _pop_picture restores them.
     """
     saved = {}
     for key, value in picture.items():
@@ -456,14 +420,9 @@ def _phase_a_declaration_lines() -> "list[str]":
     return out
 
 
-def _w4_census_lines(proxy) -> "list[str]":
-    """§6.2 (M11 + case-0 census, W4): three specific present-but-empty /
-    composed latents, counted and rendered LOUDLY here — REPORT ONLY, no
-    behaviour change (0 on our fleet is the expected, verified reading).
-    Phase B (not Phase A) because the third item needs the gateway's own
-    COMPUTED LLM_BACKENDS to observe the composition, and grouping all
-    three here makes it one scannable block instead of three facts
-    scattered across two phases."""
+def _w4_census_lines() -> "list[str]":
+    """Reports EMBEDDER_URL, RERANKER_URL and LLM_BACKENDS_JSON when set but empty, read
+    from os.environ only. Report only: never changes behaviour."""
     lines: "list[str]" = ["", "W4 census (present-but-empty / composed latents — report only, "
                                "no behaviour change):"]
     count = 0
@@ -482,9 +441,11 @@ def _w4_census_lines(proxy) -> "list[str]":
 
 
 def _restart_prevent_line() -> "str | None":
-    """Warn when the loaded unit would restart a config refusal.
+    """Warns when the loaded unit would restart a refused config (exit 78).
 
-    A missing systemctl, or a unit that is not LoadState=loaded, is not a warning: show succeeds for a name that does not exist. 78 must be its own status. 178 contains those digits and is a different code.
+    No systemctl or no loaded unit is not a warning (`systemctl show` succeeds even for
+    an unknown name, so check LoadState). Match 78 as a whole status: 178
+    is a different code.
     """
     systemctl = shutil.which("systemctl")
     if systemctl is None:
@@ -522,12 +483,10 @@ class _DropNoBackendError(logging.Filter):
 
 
 def phase_b_render() -> "tuple[list[str], int]":
-    """Returns (lines, exit_code). Never raises: a daemon-side import
-    failure (bad encoder URL, a malformed LLM_BACKENDS_JSON entry shape, or
-    the daemon dependencies simply not being installed) is caught here and
-    reported as one line via _render_exception(), never a traceback and
-    never the raw exception message unless its type is on the safe
-    allowlist."""
+    """Returns (lines, exit_code): 2 could not render, 1 a guard refuses, 0 would boot.
+
+    A failed proxy import is one line from _render_exception(), with no traceback.
+    """
     lines: list[str] = []
     proxy_filter = _DropNoBackendError()
     proxy_logger = logging.getLogger("hive-proxy")
@@ -546,8 +505,6 @@ def phase_b_render() -> "tuple[list[str], int]":
 def _phase_b_body(lines: list, proxy_logger, proxy_filter) -> "tuple[list[str], int]":
     try:
         try:
-            import importlib
-            import sys
             import types
             was_loaded = "hive_mind_proxy" in sys.modules
             import hive_mind_proxy as proxy  # noqa: PLC0415
@@ -607,7 +564,7 @@ def _phase_b_body(lines: list, proxy_logger, proxy_filter) -> "tuple[list[str], 
         # This warning is the unit, not an excluded backend or an empty roster. Those already set any_degraded_warnings above.
         lines.append(prevent)
 
-    lines.extend(_w4_census_lines(proxy))
+    lines.extend(_w4_census_lines())
 
     # Encoder window (decision:2540): probed window vs required is a note,
     # never a gateway startup refusal.
@@ -640,10 +597,8 @@ def _phase_b_body(lines: list, proxy_logger, proxy_filter) -> "tuple[list[str], 
     lines.append("")
     lines.append("Gateway startup refusals (calling the gateway's own guard functions):")
 
-    # QA Q3 (fold round, LOW): same guarded-getattr shape for the two guard
-    # FUNCTIONS this script calls but never re-implements — a rename of
-    # either is a genuine "could not render whether the gateway would boot"
-    # condition, so it is reported and this returns exit 2, not a crash.
+    # Call the gateway's guards, never re-implement them. A renamed one means boot
+    # cannot be judged, so report it and return 2.
     require_auth = getattr(proxy, "require_auth_when_provider_keys_configured", _MISSING)
     require_routing = getattr(proxy, "require_valid_llm_routing_config", _MISSING)
     missing_guards = [name for name, fn in (
@@ -661,9 +616,7 @@ def _phase_b_body(lines: list, proxy_logger, proxy_filter) -> "tuple[list[str], 
         from coordinator import require_reserved_daemon_names
         require_reserved_daemon_names()
     except SystemExit as exc:
-        # SEC-MED (fold round): belt-and-braces — both guard functions
-        # already scrub every URL in their own message at construction
-        # time; this re-wrap guards against a future change there.
+        # The guards' messages carry no raw URL; this scrub covers a future change.
         detail = getattr(exc, "message", "") or ""
         lines.append("  WOULD REFUSE TO START: " + scrub_url_credentials(str(detail)))
         return lines, 1

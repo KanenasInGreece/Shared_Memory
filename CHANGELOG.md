@@ -7,6 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.18] - 2026-12-20
+
+This release changes no API: `API_VERSION` stays 7.
+
+### Changed
+- The shipped Neo4j image moves from `5.26.32-community` to `5.26.34-community`, for security fixes; see `SECURITY.md`. An installed host keeps its running image until its operator moves it.
+- Comments and docstrings in `check_config.py` are shorter and match the code. Unused code is removed. It prints the same text and returns the same exit codes.
+
+### Security
+- Security dependencies were reviewed.
+
 ## [1.2.17] - 2026-12-19
 
 This release changes no API: `API_VERSION` stays 7. It fixes two faults in the server's log handling.
