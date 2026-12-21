@@ -404,7 +404,7 @@ def test_r_b_announce_absent_when_private_ok_is_explicit(tmp_path):
 
 def test_m5_announce_on_a_credentialed_backend_with_neither_roles_nor_private_ok(tmp_path):
     """A credentialed entry with no roles is in the roster. The key stays out of the report."""
-    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:tok_abc",
+    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:sha256:" + "a" * 64,
                                 "DEEPSEEK_API_KEY": "sk-test",
                                 "LLM_BACKENDS_JSON":
                                     '[{"url":"https://api.deepseek.com/v1","token_env":"DEEPSEEK_API_KEY", "n_ctx": 8192, "max_output_tokens": 2048}]'},
@@ -420,7 +420,7 @@ def test_m5_announce_on_a_credentialed_backend_with_neither_roles_nor_private_ok
 
 
 def test_m5_announce_absent_when_roles_are_declared(tmp_path):
-    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:tok_abc",
+    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:sha256:" + "a" * 64,
                                 "DEEPSEEK_API_KEY": "sk-test",
                                 "LLM_BACKENDS_JSON":
                                     '[{"url":"https://api.deepseek.com/v1","token_env":"DEEPSEEK_API_KEY",'
@@ -471,7 +471,7 @@ def test_p5_announce_absent_on_an_undeclared_backend(tmp_path):
 
 
 def test_no_degraded_warning_qualifier_on_a_fully_explicit_clean_fleet(tmp_path):
-    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:tok_abc",
+    proc = _run(env_overrides={"SECURE_ENV_FILE": "", "AGENT_TOKENS": "claude:sha256:" + "a" * 64,
                                 "LLM_BACKENDS_JSON": '[{"url":"http://a:5000","private_ok":true, "n_ctx": 8192, "max_output_tokens": 2048}]'},
                 tmp_path=tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
