@@ -282,11 +282,7 @@ def test_t7_check_config_in_process_fake_proxy(monkeypatch):
         LLM_BACKEND_TOKENS = {}
 
         @staticmethod
-        def require_auth_when_provider_keys_configured():
-            return None
-
-        @staticmethod
-        def require_valid_llm_routing_config():
+        def run_startup_guards():
             return None
 
     fake_proxy = _FakeProxy()

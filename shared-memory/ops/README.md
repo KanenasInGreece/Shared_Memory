@@ -422,12 +422,15 @@ without ever booting it. Two phases:
   `has_credential` — the value itself is never rendered, matching the same discipline the
   authenticated `/health` payload already applies.
 - **Phase B (backend half)** — `import hive_mind_proxy` inside `except Exception`, so a
-  misconfiguration (a bad encoder URL, a malformed `LLM_BACKENDS_JSON` entry, or the daemon
+  misconfiguration (a bad encoder URL, or the daemon
   dependencies simply not being installed under whatever python ran this) degrades to "Phase A
   printed, Phase B unavailable, exit 2" rather than a raw traceback. On success, renders one line
   per configured LLM backend (url — credential-scrubbed, model, `n_ctx`,
   `max_output_tokens`, `priority`, `has_credential`) and then calls the gateway's own startup
-  guards. A `token_env` the unit supplies and this process cannot see is excluded
+  refusals through `run_startup_guards()`, the one list `hive_mind_proxy.main()` also calls.
+  Only the config refusals made before anything is built are covered; the advisory-lock-key check
+  inside the coordinator's start and the route check on the app are not. A malformed
+  `LLM_BACKENDS_JSON` does not fail the import; it is reported as a refusal (exit 1). A `token_env` the unit supplies and this process cannot see is excluded
   with reason `token_missing`. Trust authenticated `/memory/telemetry` for the
   process roster. The note follows an excluded entry with that reason: it asks
   `systemctl --user`, and `busctl --user` when present. No note when the
@@ -447,11 +450,11 @@ uv run --with aiohttp --with asyncpg --with httpx --with neo4j \
 
 | Code | Meaning |
 |---|---|
-| `0` | Config readable AND neither of the gateway's own startup guards would refuse to boot. |
-| `1` | Readable, but the gateway WILL refuse to start (reachable only once Phase B's import succeeds). |
-| `2` | Could not read/render at all — an unreadable-but-PRESENT `.env`, or a Phase-B import crash. An ABSENT `.env` is NOT exit 2. |
+| `0` | Config readable AND none of the gateway's startup refusals in `run_startup_guards()` would fire. |
+| `1` | Readable, but the gateway WILL refuse to start: a startup refusal fires, or Phase A found a FATAL `LLM_BACKENDS_JSON` declaration. A malformed `LLM_BACKENDS_JSON` is exit 1, not 2. |
+| `2` | Could not read/render at all — an unreadable-but-PRESENT `.env`, a Phase-B import crash (a bad encoder URL, a missing daemon dependency), a unit file that is not UTF-8, or `hive_mind_proxy` no longer exposing `run_startup_guards`. An ABSENT `.env` is NOT exit 2. |
 
-A defined declaration that is unusable (bad JSON, a non-list, a missing or invalid `n_ctx` or `max_output_tokens`, or any other FATAL class) makes the gateway exit 78. This check reports the same class as exit 1 once Phase B imports. There is no fallback pool. An absent key or `[]` is not FATAL: the gateway stays up and `llm_pool` is degraded with reason `no_backend_declared`.
+A defined declaration that is unusable (bad JSON, a non-list, a missing or invalid `n_ctx` or `max_output_tokens`, or any other FATAL class) makes the gateway exit 78. This check reports the same class as exit 1, with `--phase-a-only` as well. There is no fallback pool. An absent key or `[]` is not FATAL: the gateway stays up and `llm_pool` is degraded with reason `no_backend_declared`.
 
 When an excluded entry's reason is `token_missing` and the unit supplies that name, a note follows the line. `migrate_env.py` prints the same note. The roster is on authenticated `/memory/telemetry`.
 

@@ -735,7 +735,7 @@ def test_proxy_bind_idiom_comes_from_the_framework_defaults_table():
 #    _chmod_created_ancestors import guard (hive_mind_proxy.py:39-56). ─────
 
 class _FakeProxyMissingGuardFunctions:
-    """A stand-in 'hive_mind_proxy' module missing BOTH guard functions —
+    """A stand-in 'hive_mind_proxy' module missing run_startup_guards —
     everything else present, isolating that guard."""
     LLM_BACKENDS = []
     LLM_BACKEND_MODELS = {}
@@ -769,8 +769,7 @@ def test_missing_guard_functions_degrade_to_exit_2_not_a_crash(monkeypatch):
     body = "\n".join(lines)
     assert code == 2
     assert "UNKNOWN" in body
-    assert "require_auth_when_provider_keys_configured" in body
-    assert "require_valid_llm_routing_config" in body
+    assert "run_startup_guards" in body
 
 
 # ── Mutation check: the Phase-B except Exception wrapper actually guards ───
