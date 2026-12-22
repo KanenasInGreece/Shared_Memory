@@ -172,6 +172,28 @@ def test_query_gateway_unit_ok_reports_owned_managed_keys(monkeypatch, tmp_path)
     assert q.owned_keys == {"LLM_BACKENDS_JSON"}
 
 
+def test_query_gateway_unit_not_found_stops_before_files_and_busctl(monkeypatch, tmp_path):
+    """`show` answers for any name, with an Id, so only LoadState=not-found says there is no unit."""
+    monkeypatch.setattr(m.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls = []
+
+    class _Proc:
+        returncode = 0
+        stdout = (f"Id=project-a.service\nLoadState=not-found\nEnvironment=\n"
+                  f"EnvironmentFiles={tmp_path / 'nope.env'} (ignore_errors=no)\n")
+        stderr = ""
+
+    def _run(argv, **kwargs):
+        calls.append(argv)
+        return _Proc()
+
+    monkeypatch.setattr(m.subprocess, "run", _run)
+    q = m.query_gateway_unit("project-a.service")
+    assert q.status == "not_found"
+    assert q.unit_id is None
+    assert len(calls) == 1 and "LoadState" in calls[0]
+
+
 def test_query_gateway_unit_nonzero_exit_is_query_failed(monkeypatch):
     monkeypatch.setattr(m.shutil, "which", lambda name: "/usr/bin/systemctl")
 

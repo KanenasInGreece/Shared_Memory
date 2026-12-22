@@ -12495,7 +12495,8 @@ class MemoryCoordinator:
         """
         async with self._acquire() as conn:
             record_types = await conn.fetch(
-                "SELECT COALESCE(metadata->>'type','(untagged)') AS key,"
+                # A record saved without a type is a fact.
+                "SELECT COALESCE(metadata->>'type','fact') AS key,"
                 " count(*)::int AS count FROM technical_docs GROUP BY 1 ORDER BY count DESC"
             )
             agents = await conn.fetch(

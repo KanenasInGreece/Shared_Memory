@@ -1188,16 +1188,22 @@ def _nest_usage(depth):
     return node
 
 
+# json parses this depth but the recursive walk over usage cannot. A much deeper body
+# fails in the parser and never reaches the walk.
+_DEEP = 5000
+
+
+def _deep_body(reply):
+    """The reply as bytes, with a _DEEP usage object written as text: json.dumps may not reach this depth."""
+    usage = '{"wrap":' * _DEEP + '{"prompt_tokens":1}' + "}" * _DEEP
+    return json.dumps(reply("__usage__")).replace('"__usage__"', usage).encode()
+
+
 @pytest.mark.parametrize("path", ["solo", "batch", "fold"])
 @pytest.mark.asyncio
 async def test_d1_deep_usage_stores_once(monkeypatch, path):
-    usage = _nest_usage(20000)
-    if path == "batch":
-        reply = _json_const(200, _jsonl(usage))
-    elif path == "fold":
-        reply = _json_const(200, _fold_ok(usage))
-    else:
-        reply = _json_const(200, _summary(usage))
+    shape = {"solo": _summary, "batch": _jsonl, "fold": _fold_ok}[path]
+    reply = _const(200, {"Content-Type": "application/json"}, _deep_body(shape))
     calls, mem, extra = await _run_path(monkeypatch, path, reply, store=True)
     assert calls == 1
     assert mem.rows == {}
@@ -1208,18 +1214,14 @@ async def test_d1_deep_usage_stores_once(monkeypatch, path):
 
 
 def test_d1_deep_usage_does_not_raise_in_the_walk(monkeypatch):
-    usage = _nest_usage(20000)
+    usage = _nest_usage(_DEEP)
     g = _fresh(monkeypatch, [
         _backend(LOCAL, model="shared-backend", n_ctx=8192, max_output=512),
     ])
     assert g._usage_of({"usage": usage}) is usage
     assert g._numeric_usage(usage) == {}
-    body = {
-        "choices": [{"finish_reason": "stop", "message": {"content": '{"summary": "kept"}'}}],
-        "usage": usage,
-    }
     proxy = g.AsyncHiveMindProxy()
-    session = _Session([_page(200, body)])
+    session = _Session([_page(200, _deep_body(_summary))])
     proxy.llm_session = session
     resp = asyncio.run(proxy.handle_proxy(_req()))
     assert resp.status == 200

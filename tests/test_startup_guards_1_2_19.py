@@ -196,7 +196,7 @@ def test_missing_run_startup_guards_is_exit_2_with_the_unknown_text(monkeypatch)
 
 def _run_check_config(tmp_path, env_overrides):
     env = dict(os.environ)
-    for key in _ENV_KEYS:
+    for key in (*_ENV_KEYS, "AGENT_TOKENS_FILE"):
         env.pop(key, None)
     env.update({"SECURE_ENV_FILE": "", "GATEWAY_UNIT": "sm-test-nonexistent-gateway.service",
                 "CREDENTIAL_AUDIT_LOG_PATH": str(tmp_path / "audit.jsonl"),
@@ -392,3 +392,33 @@ def test_migrate_env_empty_gateway_unit_means_the_default(monkeypatch):
     monkeypatch.setattr(migrate_env, "do_capture", lambda out, unit: seen.append(unit) or 0)
     migrate_env.main(["--capture-preimage", "/nonexistent/out.json"])
     assert seen == [migrate_env.DEFAULT_GATEWAY_UNIT]
+
+
+def test_a_renamed_lock_key_guard_is_exit_2_with_the_unknown_text(monkeypatch):
+    import coordinator
+
+    class _Fake(_FakeProxyBase):
+        @staticmethod
+        def run_startup_guards():
+            return None
+
+    _use_fake_proxy(monkeypatch, _Fake)
+    monkeypatch.delattr(coordinator, "require_distinct_advisory_lock_keys")
+    lines, code = check_config.phase_b_render()
+    body = "\n".join(lines)
+    assert code == 2
+    assert "UNKNOWN — coordinator no longer exposes require_distinct_advisory_lock_keys" in body
+    assert "would boot" not in body
+
+
+@pytest.mark.parametrize("exported", [None, "project-a.service"])
+def test_migrate_env_empty_gateway_unit_flag_is_as_if_absent(monkeypatch, exported):
+    import migrate_env
+    seen = []
+    if exported is None:
+        monkeypatch.delenv("GATEWAY_UNIT", raising=False)
+    else:
+        monkeypatch.setenv("GATEWAY_UNIT", exported)
+    monkeypatch.setattr(migrate_env, "do_apply", lambda unit: seen.append(unit) or 0)
+    migrate_env.main(["--apply", "--gateway-unit", ""])
+    assert seen == [exported or migrate_env.DEFAULT_GATEWAY_UNIT]

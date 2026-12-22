@@ -16,7 +16,11 @@ braces: any one of the three would have caught the contamination the review
 found (138 synthetic lines in the real ``~/.shared-memory/logs/credential-
 audit.jsonl`` from a suite run with no explicit protection at all).
 """
+import errno
+import ipaddress
 import os
+import socket
+import types
 
 import pytest
 
@@ -34,6 +38,68 @@ os.environ["SECURE_ENV_FILE"] = ""
 # A live socket on this host turns a ConnectError into the socket message, and
 # test_s6_cli_read_timeout then fails. Empty means do not auto-detect.
 os.environ["COORDINATOR_UDS"] = ""
+
+
+# A live gateway listens on 8888 and the product code swallows connection errors, so a
+# connect there is refused AND fails the test. Subprocesses are not covered.
+_LIVE_GATEWAY_PORT = 8888
+_gateway_attempts: list = []
+_real_connect = socket.socket.connect
+_real_connect_ex = socket.socket.connect_ex
+
+
+def _is_live_gateway(sock, address) -> bool:
+    if sock.family not in (socket.AF_INET, socket.AF_INET6) or sock.type != socket.SOCK_STREAM:
+        return False
+    if not isinstance(address, tuple) or len(address) < 2 or address[1] != _LIVE_GATEWAY_PORT:
+        return False
+    host = str(address[0]).split("%")[0].lower()
+    if host in ("localhost", ""):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return ip.is_loopback or ip.is_unspecified
+
+
+def _guarded_connect(sock, address):
+    if _is_live_gateway(sock, address):
+        _gateway_attempts.append(address)
+        raise ConnectionRefusedError(errno.ECONNREFUSED, "tests must not reach a live gateway")
+    return _real_connect(sock, address)
+
+
+def _guarded_connect_ex(sock, address):
+    if _is_live_gateway(sock, address):
+        _gateway_attempts.append(address)
+        return errno.ECONNREFUSED
+    return _real_connect_ex(sock, address)
+
+
+# Installed at import, so collection and module-scoped fixtures are covered too.
+socket.socket.connect = _guarded_connect
+socket.socket.connect_ex = _guarded_connect_ex
+
+
+def _check_gateway_attempts(recorded) -> None:
+    if recorded:
+        attempts = list(recorded)
+        recorded.clear()
+        raise AssertionError(f"test tried to reach a live gateway: {attempts}")
+
+
+@pytest.fixture(autouse=True)
+def _no_live_gateway():
+    yield
+    _check_gateway_attempts(_gateway_attempts)
+
+
+@pytest.fixture
+def live_gateway_guard():
+    """The guard's record and teardown check, for the guard's own test."""
+    return types.SimpleNamespace(recorded=_gateway_attempts, check=_check_gateway_attempts)
 
 
 def _arm_chat_identity(module) -> None:

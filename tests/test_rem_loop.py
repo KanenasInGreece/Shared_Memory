@@ -938,6 +938,14 @@ def _cycle_daemon(monkeypatch, pg_ids, kinds, *, queuing=None, attempts=None,
     return daemon
 
 
+def _fail_solo_calls(daemon):
+    """The per-record fallback after a failed batch posts to the gateway, so it needs its own fake."""
+    async def _fake(*a, **k):
+        daemon._last_llm_failure = rem_mod.LLM_FAIL_TRANSPORT
+        return None, "local-model"
+    daemon._llm_process = _fake
+
+
 @pytest.mark.asyncio
 async def test_run_cycle_yields_to_nrem_between_solo_records(monkeypatch):
     """F2 granularity: a cycle holding several solo records re-checks the
@@ -1121,6 +1129,7 @@ async def test_run_cycle_bulk_charges_pickups_for_a_batched_call(monkeypatch):
     ids = [21, 22, 23]
     daemon = _cycle_daemon(monkeypatch, ids, {i: rem_mod.KIND_FACT for i in ids})
     daemon._llm_process_batch = AsyncMock(return_value=(None, None, "m"))
+    _fail_solo_calls(daemon)
 
     await daemon.run_cycle()
 
@@ -1156,6 +1165,7 @@ async def test_run_cycle_batch_transport_failure_charges_nobody(monkeypatch):
     daemon = _cycle_daemon(monkeypatch, ids, kinds)
     # results=None signals the call itself failed
     daemon._llm_process_batch = AsyncMock(return_value=(None, None, "m"))
+    _fail_solo_calls(daemon)
 
     processed, attempted = await daemon.run_cycle()
 
@@ -1174,6 +1184,7 @@ async def test_run_cycle_batch_client_400_charges_batch_members(monkeypatch):
         daemon._last_llm_failure = rem_mod.LLM_FAIL_CLIENT
         return None, None, "m"
     daemon._llm_process_batch = _mock_batch
+    _fail_solo_calls(daemon)
 
     processed, attempted = await daemon.run_cycle()
 
@@ -1192,6 +1203,7 @@ async def test_run_cycle_batch_429_and_503_do_not_charge_batch_members(monkeypat
             daemon._last_llm_failure = fm
             return None, None, "m"
         daemon._llm_process_batch = _mock_batch
+        _fail_solo_calls(daemon)
 
         processed, attempted = await daemon.run_cycle()
 

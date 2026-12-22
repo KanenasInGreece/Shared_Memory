@@ -30,8 +30,9 @@ EXIT_OK = 0
 EXIT_STOP = 1
 
 class UnitQuery:
-    """status is one of: 'no_systemctl' (proceed normally), 'ok' (owned_keys
-    is authoritative), 'query_failed' (ALL writes must decline)."""
+    """status is one of: 'no_systemctl' (proceed normally), 'not_found' (no such
+    user unit), 'ok' (owned_keys is authoritative), 'query_failed' (ALL writes
+    must decline)."""
 
     def __init__(self, status: str, owned_keys: "set[str]" = frozenset(),
                  environment: "dict[str, str]" = None, error: str = None,
@@ -228,7 +229,7 @@ def query_gateway_unit(gateway_unit: str) -> UnitQuery:
     try:
         proc = subprocess.run(
             [systemctl, "--user", "show", gateway_unit, "-p", "Environment",
-             "-p", "EnvironmentFiles", "-p", "Id"],
+             "-p", "EnvironmentFiles", "-p", "Id", "-p", "LoadState"],
             capture_output=True, text=True, timeout=10,
         )
     except Exception as exc:
@@ -236,6 +237,9 @@ def query_gateway_unit(gateway_unit: str) -> UnitQuery:
     if proc.returncode != 0:
         return UnitQuery("query_failed",
                           error=f"systemctl show exited {proc.returncode}")
+    # `show` answers for any name, so only LoadState says there is no such unit.
+    if any(line.strip() == "LoadState=not-found" for line in proc.stdout.splitlines()):
+        return UnitQuery("not_found")
     try:
         environment = _parse_systemctl_environment(proc.stdout)
     except _EnvironmentParseError as exc:
@@ -583,8 +587,10 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--capture-preimage", metavar="OUT_JSON")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--preimage", metavar="IN_JSON")
-    ap.add_argument("--gateway-unit", default=os.environ.get("GATEWAY_UNIT") or DEFAULT_GATEWAY_UNIT)
+    ap.add_argument("--gateway-unit")
     args = ap.parse_args(argv)
+    # An empty flag means the flag was not given.
+    args.gateway_unit = args.gateway_unit or os.environ.get("GATEWAY_UNIT") or DEFAULT_GATEWAY_UNIT
     if args.capture_preimage:
         return do_capture(args.capture_preimage, args.gateway_unit)
     if args.apply or args.preimage:

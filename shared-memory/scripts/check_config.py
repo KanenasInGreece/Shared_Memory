@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import sys
 import urllib.parse
+from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -229,6 +231,8 @@ def phase_a_render() -> "tuple[list[str], bool]":
         if _unit_file_error:
             lines.append(_unit_file_error)
             return lines, False
+        if _no_user_unit:
+            lines.append(f"no user unit {_no_user_unit}: judged from this shell, then the env file")
         return _phase_a_render_body(lines)
     finally:
         _pop_picture(saved)
@@ -295,6 +299,15 @@ _HIDDEN_WHEN_UNIT_LOADED = ("LLM_BACKENDS_JSON", "LLM_BACKENDS", "LLM_DEFAULT_TA
 
 # Set when a unit EnvironmentFile= is not UTF-8. phase_a_render prints it and does not exit 0.
 _unit_file_error: "str | None" = None
+# The unit name when systemd has no such user unit. phase_a_render prints it. A system-scope unit is never queried.
+_no_user_unit: "str | None" = None
+
+
+class _Picture(NamedTuple):
+    env: dict          # what the declaration check reads
+    hide_shell: bool   # a loaded unit: shell-only backend settings are removed
+    file_pairs: dict   # the env file's own pairs, scanned for secret names
+    no_unit: bool      # no user unit: the gateway's loader applies the file, so nothing is copied
 
 
 def _picture_llm_json(picture: dict) -> str:
@@ -330,13 +343,45 @@ def _remember_picture_secrets(*pictures: dict) -> None:
         secure_env._dynamic_secret_names.update(found)
 
 
-def _unit_loaded_picture() -> "tuple[dict, bool] | None":
-    """(picture, hide_shell_only), or None if the unit query raises or a unit file is not
-    UTF-8. The latter also sets _unit_file_error, so callers abort instead of using the
-    shell picture.
+def _env_file_pairs(override: "str | None") -> dict:
+    """The env file's own pairs. An unreadable file gives {}, and load_split_env reports it."""
+    if override is None:
+        path = secure_env._select_env_file()
+    else:
+        path = Path(override.strip()) if override.strip() else None
+    try:
+        return secure_env.read_env_file(path)
+    except (OSError, UnicodeError):
+        return {}
+
+
+def _shell_over_file(file_pairs: dict) -> dict:
+    """The gateway's precedence when no unit supplies an environment.
+
+    An exported name wins even when empty, but an empty *_FILE pointer falls back to the
+    file's. An exported AGENT_TOKENS beats any AGENT_TOKENS_FILE.
     """
-    global _unit_file_error
+    merged = dict(file_pairs)
+    merged.update(os.environ)
+    for key, value in file_pairs.items():
+        if key.endswith("_FILE") and not os.environ.get(key):
+            merged[key] = value
+    if "AGENT_TOKENS" in os.environ:
+        merged.pop("AGENT_TOKENS_FILE", None)
+    return merged
+
+
+def _unit_loaded_picture() -> "_Picture | None":
+    """The environment to judge, or None if the unit cannot be queried (the shell picture
+    remains) or a unit file is not UTF-8. The latter also sets _unit_file_error, so callers
+    abort instead of using the shell picture.
+
+    A loaded unit's values and the env file beat the shell. With no user unit the shell
+    beats the file. After a failed query the file beats the shell, as a real unit may exist.
+    """
+    global _unit_file_error, _no_user_unit
     _unit_file_error = None
+    _no_user_unit = None
     try:
         import migrate_env  # noqa: PLC0415
     except Exception:
@@ -354,30 +399,35 @@ def _unit_loaded_picture() -> "tuple[dict, bool] | None":
         return None
     try:
         overlay = migrate_env._gateway_env(query)
+        file_pairs = _env_file_pairs(
+            migrate_env.build_faithful_env(query).get("SECURE_ENV_FILE"))
     except Exception:
         return None
+    if query.status in ("not_found", "no_systemctl"):
+        if query.status == "not_found":
+            _no_user_unit = unit
+        return _Picture(_shell_over_file(file_pairs), False, file_pairs, True)
     if query.status == "ok" and query.unit_id:
         # Same rule as --apply: the operator shell is not what that unit will read.
-        return overlay, True
+        return _Picture(overlay, True, file_pairs, False)
     merged = dict(os.environ)
     for key, value in overlay.items():
         if key in ("PATH", "HOME"):
             continue
         merged[key] = value
-    return merged, False
+    return _Picture(merged, False, file_pairs, False)
 
 
 def _gateway_picture() -> dict:
-    """What migrate_env --apply validates: a loaded unit's own environment and the
-    secure env file, without the operator shell.
+    """The environment the declaration check validates.
 
-    With no loaded unit the shell stays visible underneath; PATH and HOME are always
-    this process's.
+    For a loaded unit it is what migrate_env --apply validates, without the operator
+    shell. Otherwise the shell is part of it, in the order _unit_loaded_picture gives.
     """
     loaded = _unit_loaded_picture()
     if loaded is None:
         return dict(os.environ)
-    return loaded[0]
+    return loaded.env
 
 
 _PICTURE_ABSENT = object()
@@ -415,14 +465,15 @@ def _push_gateway_picture() -> dict:
     if _unit_file_error:
         return {}
     if loaded is None:
-        picture: dict = dict(os.environ)
-        hide: "tuple[str, ...]" = ()
-    else:
-        picture, hide_shell = loaded
-        hide = _HIDDEN_WHEN_UNIT_LOADED if hide_shell else ()
+        _remember_picture_secrets(os.environ)
+        return {}
     # Names from every picture, including one this copy will not apply. The value may sit in a different picture than the JSON.
-    _remember_picture_secrets(os.environ, picture)
-    return _push_picture(picture, hide)
+    _remember_picture_secrets(os.environ, loaded.env, loaded.file_pairs)
+    if loaded.no_unit:
+        # load_split_env adds these with the gateway's own precedence. Recording them lets _pop_picture remove them.
+        return {key: _PICTURE_ABSENT for key in loaded.file_pairs if key not in os.environ}
+    hide = _HIDDEN_WHEN_UNIT_LOADED if loaded.hide_shell else ()
+    return _push_picture(loaded.env, hide)
 
 
 def _pop_picture(saved: dict) -> None:
@@ -649,9 +700,14 @@ def _phase_b_body(lines: list, proxy_logger, proxy_filter) -> "tuple[list[str], 
         lines.append("  WOULD REFUSE TO START: " + scrub_url_credentials(str(detail)))
         return lines, 1
     # MemoryCoordinator.start() raises this one after the guard list, so it is not in run_startup_guards().
+    import coordinator  # noqa: PLC0415
+    check_lock_keys = getattr(coordinator, "require_distinct_advisory_lock_keys", _MISSING)
+    if check_lock_keys is _MISSING:
+        lines.append("  UNKNOWN — coordinator no longer exposes require_distinct_advisory_lock_keys"
+                     "; update check_config.py to match its current guard functions")
+        return lines, 2
     try:
-        from coordinator import require_distinct_advisory_lock_keys  # noqa: PLC0415
-        require_distinct_advisory_lock_keys()
+        check_lock_keys()
     except RuntimeError as exc:
         lines.append("  WOULD REFUSE TO START: " + scrub_url_credentials(str(exc)))
         return lines, 1
