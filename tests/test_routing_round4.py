@@ -1199,6 +1199,12 @@ def _deep_body(reply):
     return json.dumps(reply("__usage__")).replace('"__usage__"', usage).encode()
 
 
+_NEEDS_DEEP_PARSE = pytest.mark.skipif(
+    sys.version_info < (3, 12),
+    reason="before Python 3.12 the JSON parser cannot read a reply deep enough to overflow the walk")
+
+
+@_NEEDS_DEEP_PARSE
 @pytest.mark.parametrize("path", ["solo", "batch", "fold"])
 @pytest.mark.asyncio
 async def test_d1_deep_usage_stores_once(monkeypatch, path):
@@ -1220,6 +1226,13 @@ def test_d1_deep_usage_does_not_raise_in_the_walk(monkeypatch):
     ])
     assert g._usage_of({"usage": usage}) is usage
     assert g._numeric_usage(usage) == {}
+
+
+@_NEEDS_DEEP_PARSE
+def test_d1_deep_usage_is_emptied_in_the_http_reply(monkeypatch):
+    g = _fresh(monkeypatch, [
+        _backend(LOCAL, model="shared-backend", n_ctx=8192, max_output=512),
+    ])
     proxy = g.AsyncHiveMindProxy()
     session = _Session([_page(200, _deep_body(_summary))])
     proxy.llm_session = session
