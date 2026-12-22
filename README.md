@@ -1089,14 +1089,18 @@ GPU).
 
 ## 17. Inference: the encoders and the reasoning LLM
 
-Two small encoders serve the write and search paths — BGE-M3 embeds, BGE-Reranker-v2-m3 ranks —
-and they came up with the compose stack. Put them on the GPU when the card can hold them. Both
-on one card is tested at 12 GB (Main workstation configurations 1 and 2) and at 8 GB with flash
-attention on (glxvm). A card that cannot hold both is still a working install: d9400 keeps the
-embedder on a 4 GB RX 580 and the reranker on the CPU, and that ran a night of saves and a full
-dream cycle. CPU-only, and a remote embedder with the reranker left on the CPU, were tested too.
-The shipped default is CPU, which works and costs time. The Vulkan pair is in the same compose
-file, off until the lines below are set.
+Two small encoders serve saves and searches: BGE-M3 makes the vectors (embed), and
+BGE-Reranker-v2-m3 ranks the results. They start with the compose stack. Put them on the GPU if
+the card can hold them.
+
+- Both encoders on one card: tested at 12 GB (Main workstation configurations 1 and 2) and at
+  8 GB with flash attention on (glxvm).
+- A card that cannot hold both is still a working install. d9400 keeps the embedder on a 4 GB
+  RX 580 and the reranker on the CPU. It ran a night of saves and a full dream cycle.
+- CPU only, and a remote embedder with the reranker on the CPU, were also tested.
+
+The shipped default is the CPU. It works, and it takes longer. The Vulkan pair is in the same
+compose file and stays off until you set the lines below.
 
 Both encoders on the GPU (12 GB, or 8 GB with `--flash-attn on`):
 
@@ -1105,8 +1109,8 @@ GPU_ENCODER_REPLICAS=1
 CPU_ENCODER_REPLICAS=0
 ```
 
-Embedder on the GPU, reranker on the CPU — the tested 4 GB layout, d9400. Set all four, so a
-later edit of the pair-wise lines cannot move the reranker onto the card:
+Embedder on the GPU, reranker on the CPU (the tested 4 GB layout, d9400). Set all four lines, so
+that a later change to the pair lines cannot move the reranker to the card:
 
 ```
 EMBEDDER_GPU_REPLICAS=1
@@ -1115,8 +1119,8 @@ RERANKER_GPU_REPLICAS=0
 RERANKER_CPU_REPLICAS=1
 ```
 
-On a host under about 8 GB of RAM, Neo4j's shipped heap plus pagecache will refuse to boot.
-The small-host preset that did boot:
+On a host with less than about 8 GB of RAM, Neo4j does not start with the shipped heap and page
+cache. These settings for small hosts did start:
 
 ```
 NEO4J_HEAP_INITIAL=256M
@@ -1124,181 +1128,188 @@ NEO4J_HEAP_MAX=512M
 NEO4J_PAGECACHE=256M
 ```
 
-`RERANK_MAX_DOC_CHARS` defaults to the embedding window (24570). It is the latency knob for a
-CPU reranker: narrowing a 20-candidate set to 2000 characters took it from 64 s to 30 s and kept
-about half of reranking's gain over plain vector order. The gateway sets no timeout on an
-encoder call. The caller sends its own deadline, and `/health` shows how long each encoder's
-oldest call has been waiting, without changing the health state. `LLAMA_CPU_THREADS` is per
-encoder container. The full list is `shared-memory/.env.example`.
+`RERANK_MAX_DOC_CHARS` defaults to the embedding window (24570). It controls the speed of a CPU
+reranker. When we limited a set of 20 candidates to 2000 characters, the time fell from 64 s to
+30 s, and about half of the gain of reranking over plain vector order remained. The gateway sets
+no time limit on a call to an encoder. The caller sends its own limit, and `/health` shows how
+long the oldest call of each encoder has waited, without changing the health state.
+`LLAMA_CPU_THREADS` applies to each encoder container. `shared-memory/.env.example` has the full
+list.
 
-A third option, on hardware vLLM supports, is to serve the encoders with **vLLM** rather than
-`llama-server`. The embedder needs nothing extra, but **vLLM serving the reranker needs
-`shared-memory/scripts/rerank_shim.py`** in front of it — vLLM answers on `/v1/rerank` and the
-gateway posts to `/v1/reranking`, and the shim rewrites that path and nothing else. See
+On hardware that vLLM supports, you can also serve the encoders with **vLLM** instead of
+`llama-server`. The embedder needs nothing more. **The reranker needs
+`shared-memory/scripts/rerank_shim.py`** in front of vLLM, because vLLM answers on `/v1/rerank`
+and the gateway sends to `/v1/reranking`. The shim changes that path and nothing else. See
 *Serving the encoders with vLLM instead of llama.cpp* in
-[§3](#resources--prerequisites) for the contract and Main workstation configuration 2.
+[§3](#resources--prerequisites) for the details and for Main workstation configuration 2.
 
-**Flash attention on is the GPU encoder's RAM lever.** With it off, an Arc B580 allocated about
-a 1.9 GB compute buffer against about 0.2 GB with it on, and a Radeon RX 580 climbed from about
-1.2 GB to about 2.9 GB during one rerank; with it on that card stayed near 1.3 GB. The GPU
-services in [`shared-memory/ops/postgres_neo4j_limits.yaml`](shared-memory/ops/postgres_neo4j_limits.yaml)
-pass `--flash-attn on`. If that server exits with a status other than 0, SIGINT, or SIGTERM,
-[`encoder_gpu_or_cpu.sh`](shared-memory/ops/encoder_gpu_or_cpu.sh) restarts it in the same
-container on CPU and drops the flag — on CPU the flag raises resident memory, so the CPU
-services in that file do not set it. glxvm (20 GB RAM, online LLM) runs both encoders that way on an 8 GB RX 580.
+**Flash attention saves memory on a GPU encoder.** With it off, an Arc B580 used a compute buffer
+of about 1.9 GB; with it on, about 0.2 GB. A Radeon RX 580 grew from about 1.2 GB to about 2.9 GB
+during one rerank with it off, and stayed near 1.3 GB with it on. The GPU services in
+[`shared-memory/ops/postgres_neo4j_limits.yaml`](shared-memory/ops/postgres_neo4j_limits.yaml)
+pass `--flash-attn on`. If that server exits with a status other than 0, SIGINT or SIGTERM,
+[`encoder_gpu_or_cpu.sh`](shared-memory/ops/encoder_gpu_or_cpu.sh) restarts it on the CPU in the
+same container, without the flag. On the CPU the flag uses more memory, so the CPU services in that
+file do not set it. glxvm (20 GB RAM, online LLM) runs both encoders this way on an 8 GB RX 580.
 
-On CPU, `RERANK_MAX_DOC_CHARS` bounds what the
-reranker scores — a concession, not a free win: capping at 2,000 chars kept about half of
-reranking's improvement in our measurements. Run the encoders however you please — Docker, bare
-`llama-server`, another machine; `EMBEDDER_URL` and `RERANKER_URL` say where the gateway looks,
-and the contract is only that an embedder actually answers at the embedder's address. Serving
-the embedder from another machine is tested: an LM Studio host on the LAN carrying the same
-BGE-M3 returned vectors within cosine 0.9995–0.9997 of the local encoder's on identical text and
-answered ~5× faster on 6K-char inputs than a 6-vCPU local CPU container — with two limits worth
-knowing: that host exposes no rerank endpoint, so the reranker stayed local, and at 8 GB it
-evicts whichever model it is not using, so it can serve the embedder *or* a reasoning LLM, never
-both under dreaming's alternating calls.
+On a CPU, `RERANK_MAX_DOC_CHARS` limits what the reranker scores. That has a cost: with a limit
+of 2,000 characters, about half of the improvement from reranking remained in our measurements.
+
+You can run the encoders in any way: Docker, plain `llama-server` or another machine.
+`EMBEDDER_URL` and `RERANKER_URL` tell the gateway where to look. The only rule is that an
+embedder answers at the address of the embedder.
+
+We tested an embedder on another machine. An LM Studio host on the local network, with the same
+BGE-M3, returned vectors within cosine 0.9995–0.9997 of the local encoder for the same text. It
+answered about 5 times faster on inputs of 6K characters than a local CPU container with 6 virtual
+CPUs. It has two limits:
+
+- the host has no rerank endpoint, so the reranker stayed local;
+- with 8 GB, it removes the model that it does not use. So it can serve the embedder **or** a
+  reasoning LLM, never both while the dreaming calls them in turn.
 
 ```bash
 llama-server -m bge-m3-Q8_0.gguf --port 8070 --embedding -c 8192 -b 8192 -ub 8192
 llama-server -m bge-reranker-v2-m3-Q8_0.gguf --port 8071 --rerank -c 8192 -b 8192 -ub 8192
 ```
 
-Keep them as separate processes: the embedder is on the critical write path (a save is refused
-rather than stored without a vector); the reranker degrades gracefully to vector order.
+Keep the two as separate processes. The embedder is on the main write path: the system refuses a
+save rather than store it without a vector. The reranker can fail safely, and search then returns
+results in vector order.
 
 ### The capacity instrument — what the gateway knows about your hardware
 
-The gateway derives a capacity record for the host it runs on — at first healthy start, on
-every restart where the hardware or encoder configuration changed, and when measured encoder
-throughput drifts. Each record carries its full provenance (hardware fingerprint, encoder
-configuration, the probe readings it was derived from, and which event triggered it), lives
-in a small local log, and is served on authenticated `/health`; postflight renders it as a
-plain-language verdict. From it come three numbers: the projected worst-case rerank-stage
-service time, the sustainable queue depth against a tolerable wait
-(`CAPACITY_TOLERABLE_WAIT_S`, default 30 s — a measured, human-validated default, not a
-guess), and a proposed reranker memory limit, derived per host and never applied for you. The client
-reads the same record: `memory_bridge.py` sizes its search wait from the gateway's projection,
-so on a slow CPU host a search answers late rather than being abandoned by its own timeout —
-the failure two test hosts showed before that was fixed.
+The gateway makes a capacity record for its host. It makes one at the first healthy start, when a
+restart finds changed hardware or encoder settings, and when the measured speed of the encoders
+drifts. Each record states where it comes from: a fingerprint of the hardware, the encoder
+settings, the probe readings and the event that caused it. The record is in a small local log,
+authenticated `/health` shows it, and postflight turns it into a plain verdict.
 
-The division of labor is deliberate. **The probe measures what the machine can do. The
-policy defines how much latency you are willing to tolerate. The queue bound keeps operation
-inside that region. The memory limit prevents the model from being violated when reality
-differs from the derivation.** The first is measurement, the second is your call, the third
-is arithmetic (Little's law: no more than *tolerable wait ÷ service time* requests may be in
-the system if every one is to leave in time), and the fourth is the safeguard you choose to
-apply — the reranker is the one component it may sacrifice, because it is the one with a
-graceful fallback.
+The record gives three numbers:
+
+- the estimated worst time of the rerank step;
+- the queue length that keeps the wait acceptable (`CAPACITY_TOLERABLE_WAIT_S`, default 30 s, a
+  default that we measured and a person checked);
+- a proposed memory limit for the reranker, computed for each host and never applied for you.
+
+The client reads the same record. `memory_bridge.py` sets how long it waits for a search from the
+estimate of the gateway. So on a slow CPU host, a search answers late instead of being dropped by
+its own time limit. Two test hosts showed that failure before we fixed it.
+
+We divide the work on purpose. **The probe measures what the machine can do. The policy says how
+much delay you accept. The queue limit keeps the system inside that range. The memory limit
+protects the model when reality differs from the estimate.** The first is a measurement. The
+second is your choice. The third is arithmetic (Little's law: the number of requests in the system
+must not exceed *acceptable wait ÷ service time*, if each one is to finish in time). The fourth is
+a safety measure that you choose to apply. The reranker is the only part that it may sacrifice,
+because only the reranker has a safe fallback.
 
 ### What a small GPU buys the encoders — measured
 
-The encoders are where a GPU pays for itself. Both models are 0.6 GiB Q8_0 files. On the 12 GB
-card the pair ran side by side. Search with both encoders on a 12-core CPU was 28–33 s.
-Configuration 1, both encoders on that card under llama.cpp, searched in 8.53 s, and reranked
-20 × 6K-character documents in 4.7 s. d9400 is the step down from that: the embedder stays on the 4 GB card (672 MB, flat;
-500/3,000/6,000-char embeds in 0.06/0.19/0.38 s) and the reranker stays on the six CPU cores
-(~106 s per 20 × 5.8K-char documents). That split completed a night of saves and a full dream
-cycle. Putting both encoders on that 4 GB card at the full 8192 geometry did not: the batch
-buffers overflowed, the reranker fell back to host RAM at 7.9 GB resident, and consolidation
-failed at the vectorise step while search still answered. CPU and GPU embeddings of the same
-text agree to cosine 0.9996, so moving the embedder onto the card does not move the stored space.
+The GPU pays for itself at the encoders. Both models are 0.6 GiB Q8_0 files.
 
-One honest wrinkle from sharing a card: called solo, each service is a metronome (the reranker's
-latency varied by ~1 ms). Called concurrently, means rise modestly — reranker ×1.2, embedder
-×1.8 — but latency stops being deterministic: the reranker's p95 roughly doubles. Nothing
-fails; everything stays far below the CPU baseline; but if you need flat tails under sustained
-parallel load, that is the argument for giving each encoder its own small card rather than for
-more VRAM on one.
+- On a 12-core CPU, a search with both encoders took 28–33 s.
+- Configuration 1 has both encoders on a 12 GB card under llama.cpp. A search took 8.53 s, and a
+  rerank of 20 documents of 6K characters took 4.7 s.
+- d9400 is the next step down. The embedder stays on the 4 GB card (672 MB, constant; embeds of
+  500, 3,000 and 6,000 characters took 0.06, 0.19 and 0.38 s). The reranker stays on six CPU cores
+  (about 106 s for 20 documents of 5.8K characters). This split completed a night of saves and a
+  full dream cycle.
 
-The **reasoning LLM** on `:5000` is yours to run — LM Studio or any OpenAI-compatible server —
-and it can be a pool: `LLM_BACKENDS="url@weight,…"` load-balances the dreaming across several
-backends (one per GPU, or remote; a pool member may even be a cloud API via
-`LLM_BACKENDS_JSON`, with credentials resolved from the environment and never written to disk).
-Clients never know the difference; the gateway owns the routing.
+Both encoders on that 4 GB card with the full 8192 window did **not** work. The batch buffers
+overflowed, the reranker moved to host memory with 7.9 GB, and consolidation failed at the step
+that makes vectors, while search still answered. A CPU and a GPU give the same vectors for the
+same text to cosine 0.9996, so a move of the embedder to the card does not move the stored
+vectors.
+
+Sharing a card has one cost. When called alone, each service is very steady (the delay of the
+reranker varied by about 1 ms). When both are called at once, the average delay rises a little
+(reranker 1.2 times, embedder 1.8 times), but the delay is no longer steady: the slowest 5 % of
+reranker calls take about twice as long. Nothing fails, and everything stays far faster than on a
+CPU. If you need steady delays under constant parallel load, give each encoder its own small card
+instead of adding VRAM to one.
+
+The **reasoning LLM** on `:5000` is yours to run, with LM Studio or another OpenAI-compatible
+server. You declare it, and any others, in `LLM_BACKENDS_JSON`. The declared backends form a pool
+that can be local or remote, and can include a cloud API. Keys come from the environment or a file
+and never go into `LLM_BACKENDS_JSON`. Clients see no difference: the gateway does the routing.
 
 ### Mixing models — and who decides what runs where
 
-A pool stops being simple the moment its members stop being identical. A second GPU with a
-smaller card, a big-context model on another machine, a paid cloud API kept for the jobs the
-local cards can't hold — each is useful, and each breaks the assumption that any backend can
-take any job. The `.env` lets you say so per backend, in `LLM_BACKENDS_JSON`:
+A pool is simple only while all its members are the same. A second GPU with a smaller card, a
+model with a large context on another machine, or a paid cloud API for jobs that your cards cannot
+hold: each is useful, and each breaks the idea that any backend can take any job. You describe each
+backend in `LLM_BACKENDS_JSON`:
 
-- **`url`** — the backend's API base. That is the JSON key. OpenAI SDK's `base_url` is a different name and is ignored (the entry is excluded; dreaming then looks down).
-- **`roles`** — which dreaming functions this backend may serve (`extract`,
-  `judge`). Leave it out and the backend serves nothing until you also declare
-  `private_ok: true` — saying what a backend is for is now part of declaring it.
-- **`n_ctx`** — the model's usable context. Declared, it lets the gateway keep a job that
-  cannot fit away from a backend that would truncate it.
-- **`private_ok`** — may record content land here as ordinary, unrestricted traffic?
-  Nothing defaults to yes any more: every backend, local or credentialed, serves only
-  what its entry explicitly declares — the installer asks you to choose out loud.
-- **`max_inflight`** — how many simultaneous requests this backend may hold, for the
-  metered or fragile ones.
+- **`url`** (required): the base address of the backend. The key is `url`. The name `base_url`
+  from the OpenAI SDK is ignored, and the entry is then excluded (and the dreaming looks down).
+- **`n_ctx`** (required): the context size of the model. The gateway does not send a job that
+  cannot fit to this backend.
+- **`max_output_tokens`** (required): the largest reply that the gateway asks for.
+- **`priority`** (optional, default 1): a lower number is tried first.
+- **`token_env`** (optional): the **name** of the variable that holds the key, never the key.
+- **`model`** (optional): the model name that the gateway writes into each request. A cloud service
+  needs its real name.
+- **`max_inflight`** (optional): the largest number of requests at once, for a paid or fragile
+  backend.
 
-The dilemma these knobs settle is real and worth stating plainly: an external LLM trades
-**privacy** — record content leaves the machine — for **lower VRAM demands and a bigger
-context** than the cards in the box. There is no universally right answer; there is only
-your answer, per function, per install. Naming a provider's entry `roles: ["judge"]` says
-insight folds may go out but raw record enrichment never does; `private_ok: true` says the
-provider is trusted like a local card; leaving both unsaid leaves the backend configured
-but never selected: the gateway boots, says so at startup and in `check_config`, and waits
-for your declaration.
+`shared-memory/ops/README.md` lists every field.
 
-Three properties hold however you configure it:
+**A declared backend is a trusted backend.** Every backend that you declare can receive the content
+of your records, and serves both the REM and NREM daemons. A choice stands behind this: an external
+LLM gives up **privacy**, because record content leaves your machine, in exchange for **less VRAM
+and a larger context** than your cards give. There is no answer that is right for everyone, only
+yours. If you do not want content to leave, do not declare that backend. The gateway ignores the
+old keys `roles` and `private_ok`, and warns you.
 
-- **One decision-maker.** The gateway alone decides which model serves which job. Daemons
-  only declare what *kind* of work they carry; nothing a client sends can steer work onto
-  a paid or external model.
-- **The gateway keeps score.** Every request routed to a model counts against it exactly
-  as long as it runs and is released the moment it finishes or fails — so "how busy is
-  each model" is always a true number, and a capped external model can never be flooded by
-  several daemons arriving at once.
-- **Loud refusals, never silent fallbacks.** If no model is allowed to take a job —
-  privacy, function, or size — the framework says so in a structured error rather than
-  quietly sending the work somewhere you did not permit. The affected record simply waits;
-  a configuration gap is never treated as a defect in your data.
+Three things are true in every configuration:
 
-One consequence deserves its own sentence: a fleet whose *only* members are external
-providers with a full `roles` list is a fleet where the dreaming runs — and bills —
-externally. That is not a trap; it is exactly what listing both roles asks for.
-The knobs state your policy; they do not second-guess it.
+- **One place decides.** The gateway alone decides which model serves each job. Nothing that a
+  client sends can move work to a paid or external model. The gateway tries backends in this order:
+  lowest `priority`, then smallest context that fits, then a local one before a remote one, then
+  the one with the fewest requests.
+- **The gateway counts.** Each request counts against its model for exactly as long as it runs. So
+  the figure for how busy a model is stays true, and many daemons that arrive together cannot
+  flood a limited external model.
+- **It refuses loudly.** If no backend can take a job, for example because none is declared or the
+  job is too large, the gateway returns a structured error. It does not send the work somewhere
+  else. The record waits, and a gap in the configuration is never treated as a fault in your data.
 
-The authenticated `/health` payload counts tokens and request latency per backend (with a
-last-event timestamp each), and can carry your own price-per-million metadata for a
-dashboard to multiply — the gateway itself never reads prices. **These counters reset on
-every gateway restart** — they are per-lifecycle by design, so compute dashboard deltas
-restart-aware (the paired timestamps are what make that possible), and never read a
-post-restart drop as negative usage. The gateway also writes one summable token line per
-backend to its log on shutdown, so lifetime accounting survives restarts in the journal
-even though the live counters do not.
+If all declared backends are external, the dreaming runs, and costs money, externally.
+
+Authenticated `/health` counts tokens and request time for each backend, with the time of the
+last event. It can carry your own price per million tokens, which a dashboard can multiply; the
+gateway never reads prices for its own decisions. **These counters reset at each gateway
+restart.** They are for one run only, so a dashboard must compute differences with restarts in
+mind (the time stamps make that possible) and must not read a drop as negative use. At shutdown the
+gateway also writes one line for each backend, with token totals that you can add up, so the log
+keeps the history even though the live counters do not.
 
 ### No local LLM at all — tested, not asserted
 
-The VRAM-constrained configuration this section keeps gesturing at has now been run for
-real: both local models stopped, one metered provider as the entire pool, overnight. The
-dreaming ran — enrichment routed to the provider and succeeded, folds formed — and the
-whole night, probes and debugging included, cost **eighteen thousand tokens: under a
-cent**. A second provider on a second host confirmed the shape: one complete dreaming run —
-thirty requests, ~106,000 tokens, under two minutes, zero failures — and a night of saves,
-enrichment and consolidation through to insight on it. Enrichment of a typical record lands near one token per character of content, a
-few seconds of latency per call — numbers that do not matter to a background daemon and
-barely matter to a wallet. The security posture holds while it happens: the provider key
-lives in a mode-600 file outside the repo and is referenced by path (`*_API_KEY_FILE`),
-the gateway's own token wall stands between the network and that key — an unauthenticated
-request gets 401, and the anonymous `/health` shape stays three harmless keys — and the
-telemetry reports `has_credential` as a boolean, never the material.
+We ran the small-memory setup that this chapter describes: both local models stopped, one paid
+provider as the whole pool, for one night. The dreaming ran, enrichment went to the provider and
+succeeded, and folds formed. The whole night, with probes and debugging, used **18,000 tokens,
+less than a cent**. A second provider on a second host confirmed it: one complete dreaming run of
+30 requests and about 106,000 tokens took under two minutes with no failures, and a night of
+saves, enrichment and consolidation reached an insight on it. Enrichment of a typical record uses
+about one token for each character, and each call takes a few seconds. A background daemon does
+not notice that, and your wallet hardly does.
 
-And with no LLM anywhere? The system does not die. Saves, semantic search, the graph,
-facts, decisions and retrospectives all keep working on the encoders alone. What waits is
-the dreaming: records queue durably in the outbox ledger, and thematic summaries and
-insights are simply not formed until a backend appears — then it catches up. A missing
-model is a pause, never a loss.
+The security stays in place while this happens. The provider key is in a file with mode 600
+outside the repository, and you name the file by its path (`*_API_KEY_FILE`). The gateway's own
+token check stands between the network and the key: a request without a token gets 401, and the
+anonymous `/health` reply stays three harmless fields. The telemetry reports only whether a
+backend has a key (`has_credential`), never the key.
 
-> **Never call `:8070`/`:8071` directly** — the gateway on `:8888` is what enforces one shared
-> embedding space. And never point `EMBEDDER_URL` at the reranker: asked to embed, it answers
-> HTTP 200 with a right-shaped, meaningless vector. The silent failures are the ones worth
-> memorising.
+What if there is no LLM anywhere? The system does not stop. Saves, semantic search, the graph,
+facts, decisions and retrospectives all work with the encoders alone. The dreaming waits: records
+stay safely in the queue, and no thematic summaries or insights form until a backend appears. Then
+the system catches up. A missing model is a pause, never a loss.
+
+> **Never call `:8070` or `:8071` directly.** The gateway on `:8888` keeps one shared set of
+> vectors. Never point `EMBEDDER_URL` at the reranker: asked to embed, it answers HTTP 200 with a
+> vector of the right shape and no meaning. The silent failures are the ones to remember.
 
 ## 18. The gateway
 
