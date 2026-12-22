@@ -750,127 +750,135 @@ answer is what spreads.
 
 ## 8. Dreaming: how records become knowledge
 
-Records accumulate during work. In idle time, two passes — named for the sleep phases they
-imitate — turn the pile into something structured.
+Records collect while you work. In the background, two passes turn the pile into something with
+structure. They are named after the two phases of sleep that they imitate.
 
-**REM, the enrichment pass,** reads new records and summarises them, writing the compact form
-later passes build on. It writes no edges and no labels: entities, the entity relationships that
-name what a record is about, and the project/domain a record belongs to are fixed once, at the
-moment the record is saved, by the person who saved it — never added to or re-proposed afterward.
+**REM, the enrichment pass,** reads each new fact and retrospective and writes a shorter summary
+of it, which later passes build on. It keeps the summary only when it is shorter than the record.
+It writes no edges and no labels. The person who saves a record fixes the entities, the
+relationships between entities that show what the record is about, and its project and domain.
+This happens once, at the moment of the save. Nothing adds to them or suggests them again later.
 
-**NREM, the consolidation pass,** builds two syntheses:
+**NREM, the consolidation pass,** builds two kinds of synthesis.
 
-**Thematic summaries — the index** For each project domain, the facts fold into one
-index card: each fact appears as its shorter summary when it has one, or as its whole text when it
-does not, and every line names the record it comes from and which of the two it is. The
-card is borrowed deliberately from the Zettelkasten tradition, where the card *is the index into
-the whole system of knowledge* — offering compression, token economy, plus a way in. An agent 
-that hits the card spends a few hundred tokens to learn the shape of what a whole section knows, 
-instead of thousands to read every fact — then follows the keys down to the two facts worth full price. 
-The card is assembled deterministically from the records themselves; nothing is invented on the way, 
-and it is rebuilt in place as the section grows or its facts retire.
+**Thematic summaries: the index.** For each domain of a project, the facts become one index
+card. Each fact appears as its shorter summary if it has one, or as its whole text if it does
+not. Every line names its source record and says which of the two it shows. We borrow the card
+from the Zettelkasten tradition on purpose. There, the card *is the index into the whole system
+of knowledge*: it saves space and tokens, and it gives you a way in. An agent that finds the card
+spends a few hundred tokens to learn what a whole section knows, not thousands to read every
+fact. Then it follows the keys to the two facts that are worth reading in full. The system builds
+the card from the records themselves, so nothing is invented on the way. It rebuilds the card as
+the section grows or its facts retire.
 
-**Insight summaries — the causal chain.** Where decisions and their retrospectives cluster, the
-framework distils the chain: each decision's title verbatim with a line of its rationale, each
-verdict rendered pointing at the decision it judged, and one closing paragraph naming the principle
-the chain demonstrates, with its limits. The structure is built by the system — record
-identities survive by construction; the language model is asked only to compress the reasoning
-and state the principle. An insight is the framework's highest claim — *these decisions, tested
-by these outcomes, demonstrate this principle* — and exactly the claim that is retired when a
-reversal arrives.
+**Insight summaries: the chain of cause.** Where decisions and their retrospectives group
+together, the framework distils the chain. It shows each title of a decision word for word with
+one line of its rationale, and each verdict with a link to the decision that it judged. One last
+paragraph names the principle that the chain shows, and its limits. The system builds the
+structure, so the identity of each record survives. The language model only compresses the
+reasoning and states the principle. An insight is the strongest claim of the framework: *these
+decisions, tested by these results, show this principle*. It is also the claim that the system
+retires when a reversal arrives.
 
-The dreaming is observable: `memory_bridge.py status` reports what is waiting, what folded, what
-failed and why. A failure is never allowed to look like idleness.
+You can watch the dreaming. `memory_bridge.py status` reports what waits, what was folded, what
+failed and why. A failure never looks like idleness.
 
 ## 9. Retrieval: the reranker seeds, the graph grows
 
-Search runs in two movements. First, the embedding space proposes candidates and the reranker
-scores them against your actual question — every tier on one scale, so a distilled summary
-outranks a raw fact only when it earns it, and if the reranker is unavailable the results say so
-rather than dressing vector order up as ranked order. Then each surviving hit becomes a **seed**:
-the graph grows the answer outward from it — the concepts it names, the people and tools behind
-it, the records it rests on, the summaries it became part of. The semantic movement finds the
-door; the graph is the house.
+Search works in two steps. First, the vector space proposes candidates, and the reranker scores
+them against your real question. Every tier uses one scale, so a distilled summary ranks above a
+raw fact only when it earns that place. If the reranker is not available, the results say so.
+They do not present vector order as if it were a rank.
 
-Axis filters sharpen the first movement before it starts: name the project, the section, or the
-time, and only records that *belong* there compete — never records that merely mention the name.
-A filtered search that matches nothing says so, honestly, rather than falling back to noise.
+Then each result that remains becomes a **seed**. The graph grows the answer outward from it: the
+concepts that the record names, the people and tools behind it, the records that it rests on and
+the summaries that it became part of. The first step finds the door. The graph is the house.
 
-Every result that was synthesised from superseded sources carries its staleness flags, so the
-first thing you learn about an answer is whether the world has moved since it was written.
+Filters on the axes make the first step sharper before it starts. When you name a project, a
+section or a time, only records that *belong* there compete. Records that only mention the name
+do not. A filtered search that matches nothing says so. It does not fall back to noise.
+
+Each result that came from superseded sources carries a flag that shows it is old. So the first
+thing that you learn about an answer is whether things changed after it was written.
 
 ## 10. Provenance: who, what, why, under what conditions
 
-Every record carries its chain of custody, and the chain begins with identity. Each agent holds
-its own token, and the gateway stamps every write with the identity the token proves — a client
-cannot claim to be someone else, so `source: claude` is a verification, not an assertion. Tokens
-are agent provenance. Where the connection allows, the operating system attests the *person*
-behind the agent as well; the step after that — proof-of-possession keys, in which the person
-cryptographically authorises the agent — is designed and upcoming.
+Every record carries its history, and the history starts with identity. Each agent has its own
+token. The gateway writes the identity that the token proves on every record. When you set up
+tokens, a client cannot claim to be another agent, so `source: claude` is a check, not a claim.
+Tokens give the origin of the agent. Where the connection allows it, the operating system also
+proves which *person* is behind the agent. The next step is proof-of-possession keys, with which
+the person approves the agent with cryptography. We have designed it, and we have not built it
+yet.
 
-From there the chain extends naturally: a decision knows its person, its assisting AI, its
-project, its evidence with the role each piece played, its conditions, and its dated outcomes. A
-fact knows its origin and weight. A summary knows exactly which records it was built from. One
-call walks any record's whole story:
+From there the chain grows in a natural way. A decision knows its person, its AI assistant, its
+project, its evidence with the role of each piece, its conditions and its dated results. A fact
+knows its origin and its weight. A summary knows exactly which records it was built from. One
+command shows the whole story of any record:
 
 ```bash
 memory_bridge.py lineage decision:43
-# → saved → enriched → folded into insight 217, and every record it rests on or that rests on it, by ref
+# → saved → folded into insight 217, and every record it rests on or that rests on it, by ref
 memory_bridge.py search --ref decision:43
 # → that record whole, with its alternatives
 ```
 
 ## 11. Three diagnostic tests
 
-Vishakha Gupta's *AI Memory & Cognition: The Architect's Playbook* (ApertureData, 2026) proposes
-three questions any serious AI memory must answer. They are kept here with honest answers,
-updated as the framework changes.
+The *AI Memory & Cognition: The Architect's Playbook* by Vishakha Gupta (ApertureData, 2026)
+asks three questions that any serious AI memory must answer. We keep them here with honest
+answers, and we update the answers as the framework changes.
 
-**The Retrieval Test** — *can the agent explain why it retrieved a specific memory?*
+**The Retrieval Test:** *can the agent explain why it retrieved a specific memory?*
 
-> A result explains itself: what kind of record, how relevant, which of the query's concepts it
-> matched, and what surrounds it in the graph. All tiers compete on one scale; unranked results
-> are labelled as such. Filters make the why sharper: a filtered search returns only records
-> that belong to the named place, never records that merely mention it. The saving agent's
-> identity on every result is server-verified.
-> *Open edges:* relevance is scored per record, not per span; the request audit log is opt-in
-> and not yet non-repudiable.
+> A result explains itself: what kind of record it is, how relevant it is, which concepts of the
+> query it matched and what is around it in the graph. All tiers compete on one scale, and the
+> results label what was not ranked. Filters make the reason sharper: a filtered search returns
+> only records that belong to the named place, never records that only mention it. When you set
+> up tokens, the server verifies the identity of the agent that saved each result.
+>
+> *Open edges:* relevance is scored for a whole record, not for a part of it. The request audit
+> log is off unless you turn it on, and it cannot yet be proven that nobody changed it.
 
-**The Consolidation Test** — *does new knowledge update a coherent whole, or accumulate
+**The Consolidation Test:** *does new knowledge update one coherent whole, or does it pile up
 versions?*
 
-> One evolving truth, maintained by supersession. Each section's index card is rebuilt in place
-> as facts arrive or retire — prior states are kept as history, not served as truth. Corrections
-> propagate by promotion: the successor is served, the superseded leaves search, and anything
-> synthesised from it is flagged at the moment of reading. Insights are re-examined when their
-> evidence changes; a reversed decision retires every insight that asserted it.
-> *Open edges:* consolidation quality — sharp abstraction versus lossy blur — has no
-> quantitative measure yet; a flagged summary refreshes at the next fold, not the instant of
-> supersession, so there is a window in which it serves with a warning rather than a correction.
+> One truth that changes over time, kept by supersession. The system rebuilds the index card of
+> each section as facts arrive or retire, and it keeps earlier states as history, not as truth.
+> A correction spreads by promotion: search returns the successor, the superseded record leaves
+> search, and everything that was built from it carries a flag when you read it. The system
+> examines insights again when their evidence changes, and a reversed decision retires every
+> insight that stated it.
+>
+> *Open edges:* nothing yet measures the quality of consolidation, a sharp abstraction against a
+> blur that loses detail. A flagged summary is renewed at the next fold, not at the moment of
+> supersession, so for a while it serves with a warning and not with a correction.
 
-**The Lineage Test** — *can a decision be traced to its original sources?*
+**The Lineage Test:** *can you follow a decision back to its original sources?*
 
-> End to end, both directions. Back: person, assisting AI, project, and evidence — each
-> grounding link typed by role and marked operator-asserted or system-defaulted. Forward: dated
-> outcomes, and the facts that measured each. Facts carry their sources, and the source sets the
-> weight, so the strength of a chain is visible, not just its existence. Summaries and insights
-> list exactly the records they were built from, and one call walks a record's lineage from save to fold.
-> *Open edges:* a source citation is free text, so page-level granularity is a convention; the
-> reverse index from a fact to every decision it later influenced is only as complete as the
-> grounding people recorded.
+> Yes, from end to end, in both directions. Backward: the person, the AI assistant, the project
+> and the evidence, with the role of each grounding link and whether an operator set it or the
+> system chose a default. Forward: the dated results, and the facts that measured each one. Facts
+> carry their sources, and the source sets the weight, so you can see how strong a chain is, not
+> only that it exists. Summaries and insights list exactly the records that they were built from,
+> and one command follows the history of a record from save to fold.
+>
+> *Open edges:* a source citation is free text, so a page number is only a convention. The index
+> from a fact back to every decision that it later influenced is only as complete as the
+> grounding that people recorded.
 
 ## 12. The lifecycle
 
-A fact is saved, a decision is grounded in it, and a retrospective rates that decision after
-there is an outcome. An idle cycle folds the section into a summary and, when the chain is
-strong enough, an insight. A later decision can supersede the earlier one; the old record stays
-walkable. The commands and fields are [`USAGE.md`](shared-memory/USAGE.md). Search, create, and
-edit are the [patterns](shared-memory/SKILL.md#patterns).
+You save a fact. You ground a decision in it. When there is a result, a retrospective rates the
+decision. An idle cycle folds the section into a summary and, when the chain is strong enough,
+into an insight. A later decision can supersede the earlier one, and you can still walk the old
+record. [`USAGE.md`](shared-memory/USAGE.md) gives the commands and fields. The
+[patterns](shared-memory/SKILL.md#patterns) show how to search, create and edit.
 
 ## 13. What to save
 
-The governing rule: **save what git cannot tell you.** Code and its history are preserved
-already; what is lost without deliberate capture is the reasoning around them.
+The main rule is: **save what git cannot tell you.** Git already keeps the code and its history.
+What you lose without a deliberate save is the reasoning around them.
 
 | Save — signal | Skip — noise |
 |---|---|
@@ -881,9 +889,8 @@ already; what is lost without deliberate capture is the reasoning around them.
 | Retrospectives — was it right, on what evidence | Health checks, status chatter |
 | Abandoned approaches and why they were dropped | Intermediate build artifacts |
 
-Every save should answer at least one of: **Who? Why? What was rejected? Was it right?** A
-memory of logs consolidates into summaries of logs; a memory of decisions consolidates into
-judgment.
+Each save must answer at least one of these: **Who? Why? What was rejected? Was it right?** A
+memory full of logs becomes summaries of logs. A memory of decisions becomes judgment.
 
 ---
 
