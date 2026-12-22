@@ -353,6 +353,22 @@ def test_apply_unit_secure_env_file_beats_the_process_file(monkeypatch, tmp_path
     assert "field n_ctx" in capsys.readouterr().out
 
 
+def test_apply_notes_a_repeated_key_without_values_or_unknown_names(monkeypatch, tmp_path, capsys):
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text(
+        "PG_PASSWORD=marker-one\nexport pg_password=marker-two\n"
+        "Zq9Fragment=marker-three\nzq9fragment=marker-four\n")
+    monkeypatch.setenv("SECURE_ENV_FILE", str(env_file))
+    monkeypatch.delenv("LLM_BACKENDS_JSON", raising=False)
+    _force_no_unit(monkeypatch)
+    assert m.do_apply("hive-mind-gateway.service") == m.EXIT_OK
+    out = capsys.readouterr().out
+    assert "NOTE: PG_PASSWORD is set more than once in " in out
+    assert "NOTE: the key on lines 3, 4 is set more than once in " in out
+    assert "marker-" not in out
+    assert "zq9fragment" not in out.lower()
+
+
 def test_apply_good_shell_json_does_not_hide_a_bad_file(monkeypatch, tmp_path, capsys):
     """A usable LLM_BACKENDS_JSON in the operator shell is not the gateway's file."""
     bad = tmp_path / "bad.env"

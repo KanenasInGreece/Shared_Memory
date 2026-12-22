@@ -987,6 +987,70 @@ def test_no_unit_token_precedence_matches_the_gateway(tmp_path, mode, shell, fil
     assert proc.returncode == code, proc.stdout + proc.stderr
 
 
+@pytest.mark.parametrize("mode", [["--phase-a-only"], []])
+@pytest.mark.parametrize("exported, file_registry, code", [
+    ("project-a:sha256:" + "a" * 64, "rem_daemon:sha256:" + "b" * 64, 0),
+    ("rem_daemon:sha256:" + "a" * 64, "project-a:sha256:" + "b" * 64, 1),
+])
+def test_no_unit_lowercase_exported_registry_beats_the_file_pointer(tmp_path, mode, exported, file_registry, code):
+    registry = tmp_path / "registry"
+    registry.write_text(file_registry + "\n")
+    registry.chmod(0o600)
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text(f"AGENT_TOKENS_FILE={registry}\n")
+    proc = _run(mode, env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(env_file),
+        "agent_tokens": exported,
+    }, tmp_path=tmp_path, env_unset=("LLM_BACKENDS_JSON",))
+    assert proc.returncode == code, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("mode", [["--phase-a-only"], []])
+def test_secure_env_file_is_not_read_as_a_secret_pointer(tmp_path, mode):
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text("EMBEDDER_URL=http://127.0.0.1:9\nRERANKER_URL=http://127.0.0.1:9\n")
+    proc = _run(mode, env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(env_file),
+    }, tmp_path=tmp_path, env_unset=("LLM_BACKENDS_JSON",))
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    assert not any(line.split()[:1] == ["SECURE_ENV"] for line in proc.stdout.splitlines())
+    assert "printf" not in text
+
+
+_REPEATS = (
+    "PG_PASSWORD=marker-one\nexport pg_password=marker-two\n"
+    "Zq9Fragment=marker-three\nzq9fragment=marker-four\n"
+)
+
+
+@pytest.mark.parametrize("mode", [["--phase-a-only"], []])
+def test_a_repeated_key_is_noted_without_values_or_unknown_names(tmp_path, mode):
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text(_REPEATS)
+    proc = _run(mode, env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(env_file),
+    }, tmp_path=tmp_path, env_unset=("PG_PASSWORD", "LLM_BACKENDS_JSON"))
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    tail = (f"is set more than once in {env_file}; the gateway does not treat repeated lines "
+            "consistently — keep one line.")
+    assert f"NOTE: PG_PASSWORD {tail}" in proc.stdout
+    assert f"NOTE: the key on lines 3, 4 {tail}" in proc.stdout
+    assert "marker-" not in text
+    assert "zq9fragment" not in text.lower()
+
+
+def test_a_file_without_repeats_has_no_note(tmp_path):
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text("PG_PASSWORD=marker-one\n")
+    proc = _run(env_overrides={"SECURE_ENV_FILE": str(env_file)}, tmp_path=tmp_path)
+    assert "set more than once" not in proc.stdout
+
+
 def test_loaded_unit_still_hides_a_shell_only_bad_json(tmp_path):
     proc = _run(env_overrides={
         "PATH": _unit_path(tmp_path, _LOADED_SHOW),
@@ -1401,7 +1465,8 @@ def test_unsuffixed_token_env_is_not_in_the_child_environment(tmp_path):
 def test_no_unit_file_token_env_is_not_in_the_child_environment(tmp_path, mode):
     """The shell's JSON wins, and the file's token_env (no secret suffix) still stays out of systemctl."""
     env_file = tmp_path / "gateway.env"
-    env_file.write_text(f"LLM_BACKENDS_JSON={_ACME_JSON}\nACME_HANDLE={_ACME_MARKER}\n")
+    env_file.write_text(
+        f"LLM_BACKENDS_JSON={_ACME_JSON}\nACME_HANDLE={_ACME_MARKER}\nSM_PROBE_AFTER_LOAD=yes\n")
     bindir, log_path = _logging_child_stub(tmp_path / "stub", _NOT_FOUND_SHOW)
     proc = _run(mode, env_overrides={
         "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
@@ -1409,11 +1474,13 @@ def test_no_unit_file_token_env_is_not_in_the_child_environment(tmp_path, mode):
         "SM_CHILD_SHOW": str(tmp_path / "stub" / "show.txt"),
         "SECURE_ENV_FILE": str(env_file),
         "LLM_BACKENDS_JSON": _GOOD_BACKEND,
-    }, tmp_path=tmp_path, env_unset=("ACME_HANDLE", "AGENT_TOKENS"))
+    }, tmp_path=tmp_path, env_unset=("ACME_HANDLE", "AGENT_TOKENS", "SM_PROBE_AFTER_LOAD"))
     text = proc.stdout + proc.stderr
     assert proc.returncode == 0, text
     logged = log_path.read_text(encoding="utf-8")
     assert "cmd=systemctl" in logged
+    # A file-only setting in the log shows a child ran after load_split_env, where an unmarked token would be.
+    assert "SM_PROBE_AFTER_LOAD=yes" in logged
     assert _ACME_MARKER not in logged
     assert _ACME_MARKER not in text
 

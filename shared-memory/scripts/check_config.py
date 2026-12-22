@@ -247,6 +247,7 @@ def _phase_a_render_body(lines: list) -> "tuple[list[str], bool]":
         else:
             lines.append(f"shared-memory/.env: {env_path}")
         secure_env.load_split_env()
+        lines.extend(secure_env.repeated_key_notes(env_path))
     except Exception as exc:
         lines.append("ERROR: shared-memory/.env could not be read or parsed — "
                       + _render_exception(exc, _PHASE_A_EXCEPTION_HINT))
@@ -332,7 +333,8 @@ def _remember_picture_secrets(*pictures: dict) -> None:
                 found.update(secure_env._token_env_names(raw))
             for key in picture:
                 norm = secure_env._normalize_key(str(key))
-                if not norm.endswith("_FILE"):
+                # SECURE_ENV_FILE selects the env file; it does not point at a secret.
+                if not norm.endswith("_FILE") or norm == "SECURE_ENV_FILE":
                     continue
                 stem = norm[: -len("_FILE")]
                 if stem:
@@ -359,14 +361,18 @@ def _shell_over_file(file_pairs: dict) -> dict:
     """The gateway's precedence when no unit supplies an environment.
 
     An exported name wins even when empty, but an empty *_FILE pointer falls back to the
-    file's. An exported AGENT_TOKENS beats any AGENT_TOKENS_FILE.
+    file's. An exported AGENT_TOKENS, in any casing as get_secret reads it, beats any
+    AGENT_TOKENS_FILE.
     """
     merged = dict(file_pairs)
     merged.update(os.environ)
     for key, value in file_pairs.items():
         if key.endswith("_FILE") and not os.environ.get(key):
             merged[key] = value
-    if "AGENT_TOKENS" in os.environ:
+    exported = [key for key in os.environ if secure_env._normalize_key(key) == "AGENT_TOKENS"]
+    if exported:
+        name = "AGENT_TOKENS" if "AGENT_TOKENS" in exported else exported[0]
+        merged["AGENT_TOKENS"] = os.environ[name]
         merged.pop("AGENT_TOKENS_FILE", None)
     return merged
 

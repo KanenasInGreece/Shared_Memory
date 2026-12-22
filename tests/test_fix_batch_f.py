@@ -40,7 +40,7 @@ vector = _load("batch_f_vector", VECTOR_PATH)
 CLIENTS = [("bridge", bridge), ("vector", vector)]
 # The /health probe is cached per process. Start as "probed, nothing published" so no test
 # sends it, and a token with it, to a live gateway.
-bridge._CAPABILITY_CACHE = vector._CAPABILITY_CACHE = {}
+bridge._CAPABILITY_CACHE, vector._CAPABILITY_CACHE = {}, {}
 
 MAXID = 2**63 - 1
 CASES = [
