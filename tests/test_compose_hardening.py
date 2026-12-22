@@ -89,3 +89,18 @@ def test_no_read_only_on_data_mounts():
     for line in blocks["neo4j"].splitlines():
         if "/data" in line:
             assert ":ro" not in line, f"Neo4j data volume {line!r} must not be read-only"
+
+
+def test_store_services_bound_logs_and_wait_to_stop():
+    blocks = _service_blocks(COMPOSE_FILE.read_text(encoding="utf-8"))
+    for svc, grace in (("neo4j", "120s"), ("postgres", "60s")):
+        assert f"stop_grace_period: {grace}" in blocks[svc], svc
+        assert 'max-size: "20m"' in blocks[svc], svc
+        assert 'max-file: "5"' in blocks[svc], svc
+
+
+def test_postgres_shared_memory_covers_index_build_memory():
+    block = _service_blocks(COMPOSE_FILE.read_text(encoding="utf-8"))["postgres"]
+    shm = int(re.search(r"shm_size: (\d+)mb", block).group(1))
+    work = int(re.search(r"maintenance_work_mem=(\d+)MB", block).group(1))
+    assert shm >= work
