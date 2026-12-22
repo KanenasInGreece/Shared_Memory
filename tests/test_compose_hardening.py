@@ -104,3 +104,10 @@ def test_postgres_shared_memory_covers_index_build_memory():
     shm = int(re.search(r"shm_size: (\d+)mb", block).group(1))
     work = int(re.search(r"maintenance_work_mem=(\d+)MB", block).group(1))
     assert shm >= work
+
+
+def test_neo4j_heap_initial_follows_max_and_exits_on_oom():
+    block = _service_blocks(COMPOSE_FILE.read_text(encoding="utf-8"))["neo4j"]
+    assert "heap_initial__size=${NEO4J_HEAP_INITIAL:-${NEO4J_HEAP_MAX:-2G}}" in block
+    assert "heap_max__size=${NEO4J_HEAP_MAX:-2G}" in block
+    assert "NEO4J_server_jvm_additional=-XX:+ExitOnOutOfMemoryError" in block
