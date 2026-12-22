@@ -7,6 +7,14 @@ services:
     # Pinned exact, same 5.26 LTS; Cypher and the store format do not change. 5.26.34 fixes CVE-2026-8484 (jansi removed) and CVE-2026-118259 (google-cloud-storage); 5.26.35 fixes CVE-2026-119078 (commons-codec). Never float back to `neo4j:5-community`.
     image: neo4j:5.26.35-community
     container_name: neo4j-memory
+    # Docker kills a container 10 s after stop by default, and a clean Neo4j stop takes nearly that. 120 s is the wait Neo4j's own package service uses.
+    stop_grace_period: 120s
+    # Docker keeps container logs without limit unless told otherwise.
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     # Loopback by default. A bare "7474:7474" publishes the corpus on every interface behind only its password. Widen DB_BIND only for a gateway on another host you trust.
     ports:
       - "${DB_BIND:-127.0.0.1}:7474:7474"
@@ -26,9 +34,12 @@ services:
       # backup.sh exports Cypher into the mounted /import dir. Without this, that export is refused.
       - NEO4J_apoc_export_file_enabled=true
       # Neo4j 5 needs the double underscore in these names. It refuses to start when heap max plus pagecache exceed RAM; lower them in shared-memory/.env, not in this file.
-      - NEO4J_server_memory_heap_initial__size=${NEO4J_HEAP_INITIAL:-1G}
+      # Neo4j advises initial heap equal to maximum, so the default follows NEO4J_HEAP_MAX.
+      - NEO4J_server_memory_heap_initial__size=${NEO4J_HEAP_INITIAL:-${NEO4J_HEAP_MAX:-2G}}
       - NEO4J_server_memory_heap_max__size=${NEO4J_HEAP_MAX:-2G}
       - NEO4J_server_memory_pagecache_size=${NEO4J_PAGECACHE:-2G}
+      # A JVM that runs out of memory exits, and `restart: always` brings it back whole.
+      - NEO4J_server_jvm_additional=-XX:+ExitOnOutOfMemoryError
     deploy:
       resources:
         limits:
@@ -50,6 +61,14 @@ services:
     # Pinned exact. pgvector >= 0.8.4 is the HNSW-vacuum floor, and 0.8.7 fixes the IVFFlat index-build buffer overflow (CVE-2026-103484); the tag was rebuilt 2026-11-12 with PostgreSQL 17.12, and a host that pulled earlier still runs 17.11. Never float it back to `pg17`.
     image: pgvector/pgvector:0.8.7-pg17
     container_name: postgres-vector
+    stop_grace_period: 60s
+    # pgvector builds its indexes, also during a restore, in shared memory: keep this at least maintenance_work_mem.
+    shm_size: 256mb
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     ports:
       - "${DB_BIND:-127.0.0.1}:5432:5432"
     volumes:
@@ -58,6 +77,7 @@ services:
       postgres
       -c shared_buffers=1GB
       -c work_mem=64MB
+      -c maintenance_work_mem=256MB
     environment:
       - POSTGRES_PASSWORD=${PG_PASSWORD}
       - POSTGRES_DB=agent_data
