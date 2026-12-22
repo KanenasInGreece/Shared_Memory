@@ -443,8 +443,6 @@ without ever booting it. Two phases:
 - **No such user unit, or no `systemctl`:** your shell first, then the env file, as a gateway started from that shell reads them. A missing unit is named in the output. A system-scope unit is not queried, so on such a host the check judges your shell and the env file, not the unit (a known limit).
 - **The unit query fails:** the env file is judged over your shell, because a unit may exist.
 
-A key written more than once in the env file is named in the output (never its value), with the line the gateway reads: the first for a setting, the last for a secret.
-
 ```bash
 # Phase A only — plain python3, no third-party packages needed at all:
 python3 shared-memory/scripts/check_config.py --phase-a-only
