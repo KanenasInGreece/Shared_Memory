@@ -898,8 +898,8 @@ memory full of logs becomes summaries of logs. A memory of decisions becomes jud
 
 ## 14. OS prerequisites
 
-A workstation running two databases, two inference containers and several agent runtimes needs
-more filesystem watchers than a desktop default. On Fedora/RHEL:
+A workstation that runs two databases, two inference containers and several agent runtimes needs
+more file system watchers than a desktop has by default. On Fedora or RHEL:
 
 ```bash
 echo "fs.inotify.max_user_instances=1024" | sudo tee /etc/sysctl.d/90-inotify.conf
@@ -907,52 +907,58 @@ echo "fs.inotify.max_user_watches=524288" | sudo tee -a /etc/sysctl.d/90-inotify
 sudo sysctl -p /etc/sysctl.d/90-inotify.conf
 ```
 
-Keep the `:z` suffixes on the compose volume mounts — SELinux needs them.
+Keep the `:z` endings on the compose volume mounts, because SELinux needs them.
 
-Fedora ships **podman**, not docker, and the helper scripts call the docker CLI. Install Docker
-Engine + Compose v2 from [Docker's own instructions](https://docs.docker.com/engine/install/) —
-that is the default this project recommends. Fedora's own repos are also a working route, and are
-in fact what the Main workstation runs (`sudo dnf install moby-engine
-docker-compose` provides the `docker compose` v2 subcommand; enable with
-`sudo systemctl enable --now docker` and add your user to the `docker` group).
+Fedora ships **podman**, not Docker, and the helper scripts call the `docker` command. Install
+Docker Engine and Compose v2 with the
+[instructions of Docker](https://docs.docker.com/engine/install/). That is what this project
+recommends. The repositories of Fedora also work, and the Main workstation runs them
+(`sudo dnf install moby-engine docker-compose` gives the `docker compose` v2 command; enable it with
+`sudo systemctl enable --now docker`, and add your user to the `docker` group).
 
-**podman is supported on principle and requires further testing.** The `podman-docker` shim makes
-the `docker` CLI resolve to podman, and the helper scripts should work through it — the design has
-no dependency on the daemon itself. But no end-to-end install has been run on podman, so treat it
-as a path we expect to work rather than one we have proven.
+**We support podman in principle, but it needs more testing.** With the `podman-docker` shim, the
+`docker` command runs podman, and the helper scripts should work. The design does not depend on
+the Docker daemon. We have not run a complete install on podman, so we expect it to work, but we
+have not proven it.
 
-One ownership step the tooling can't skip: the Neo4j container runs as uid 7474 and needs
-**write** access to its mounted dirs. Its entrypoint fixes `data/` and `logs/` itself but not
-`import/` and `plugins/` — freshly created user-owned dirs crash-loop the container on
-"/import is not accessible". `install_framework.sh` chowns them for you; `preflight.sh`
-verifies it; by hand it is
+The tools cannot skip one ownership step. The Neo4j container runs as user 7474 and needs
+**write** access to its mounted folders. Its start script fixes `data/` and `logs/`, but not
+`import/` and `plugins/`. New folders that your user owns make the container restart again and
+again with "/import is not accessible". `install_framework.sh` sets the owner for you, and
+`preflight.sh` checks it. To do it by hand:
 `sudo chown -R 7474:7474 $NEO4J_HOST_DIR/{data,logs,import,plugins}`.
 
 ## 15. The stack: Docker Compose
 
-`shared-memory/ops/postgres_neo4j_limits.yaml` defines six services, four of them on by default: **postgres** (pgvector, pinned
-`0.8.7-pg17`), **neo4j** (pinned `5.26.35-community`, with APOC + the required GDS plugin), and the two
-llama.cpp inference containers —
-**retriever-api** (BGE-M3 embedder, `:8070`) and **reranker-api** (BGE-Reranker-v2-m3, `:8071`).
-The file is `${VAR}`-parametrized: host paths and passwords come from `shared-memory/.env`
-(write it with `bash shared-memory/scripts/install_framework.sh`, or copy `.env.example` by
-hand).
+`shared-memory/ops/postgres_neo4j_limits.yaml` defines six services, and four of them run by
+default:
+
+- **postgres** (pgvector, pinned `0.8.7-pg17`);
+- **neo4j** (pinned `5.26.35-community`, with APOC and the required GDS plugin);
+- **retriever-api**, the BGE-M3 embedder on `:8070` (llama.cpp);
+- **reranker-api**, the BGE-Reranker-v2-m3 reranker on `:8071` (llama.cpp).
+
+The other two services are the GPU versions of the embedder and the reranker. The file uses
+`${VAR}` values: host paths and passwords come from `shared-memory/.env`. Write that file with
+`bash shared-memory/scripts/install_framework.sh`, or copy `.env.example` by hand.
 
 ```bash
 docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env up -d
 docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env ps   # inference healthy, stores Up
 ```
 
-When a later release moves an image pin, `bash shared-memory/scripts/reconcile_stack.sh` shows the
-drift against what is actually running and, on your say-so, closes it — see [§16](#16-databases-initialise-verify-upgrade).
+When a later release moves an image pin, `bash shared-memory/scripts/reconcile_stack.sh` shows
+the difference from what runs now and, if you say so, removes the difference. See
+[§16](#16-databases-initialise-verify-upgrade).
 
-Place your GGUF files where the compose mounts expect them (or edit the mount and `-m` paths) —
-both models are on Hugging Face, and the download commands (with the exact layout the compose
-defaults name) are in `shared-memory/.env.example` next to `LLM_MODELS_DIR`. `preflight.sh`
-checks both files exist before you ever reach a container healthcheck.
-The inference services carry healthchecks: an `unhealthy` embedder or reranker — almost always a
-wrong model path — is why saves and searches return 503. Check `ps` before debugging anything
-else.
+Put your GGUF files where the compose file expects them, or change the mounts and the `-m` paths.
+Both models are on Hugging Face. `shared-memory/.env.example` shows the download commands and the
+folder layout that the compose defaults use, next to `LLM_MODELS_DIR`. `preflight.sh` checks that
+both files exist before a container starts.
+
+The inference services have health checks. An embedder or reranker that is `unhealthy` (almost
+always because of a wrong model path) makes saves and searches return 503. Check `ps` before you
+debug anything else.
 
 ## 16. Databases: initialise, verify, upgrade
 
@@ -960,29 +966,29 @@ else.
 bash shared-memory/scripts/init_db.sh        # both stores, run inside the containers, idempotent
 ```
 
-Under the hood: `schema_init.sql` (generated from the migration chain — never hand-edit it)
-takes an empty Postgres to the full schema; `neo4j_init.cypher` creates the uniqueness
-constraints. Upgrading an existing installation is one command — it takes a backup first,
-migrates both stores, restarts the gateway and proves the result:
+Behind this command: `schema_init.sql` takes an empty Postgres to the full schema (the migration
+chain generates this file; never edit it by hand), and `neo4j_init.cypher` creates the
+uniqueness constraints. One command upgrades an existing install. It takes a backup first,
+updates both databases, restarts the gateway and proves the result:
 
 ```bash
 export AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' ~/.claude/skills/shared-memory/.env)  # or any write-capable agent's skill .env
 bash shared-memory/scripts/update_framework.sh          # --dry-run prints every step, runs nothing
 ```
 
-*(Without `AGENT_TOKEN` exported, postflight's A1/A5/A8 assertions SKIP and postflight exits 1 at
-the end of an otherwise-successful update — documented behaviour, not a bug, but the one-liner
-alone does not warn a reader it is about to happen.)*
+*(If you do not export `AGENT_TOKEN`, postflight check A1 fails and it skips A5 and A8, so the
+script exits with 1 after an update that otherwise worked. This is documented behaviour, but the
+one command alone does not tell you that it will happen.)*
 
-`apply.py` is the Postgres half of that, and it is worth knowing on its own, because the database
-is its own ledger: `schema_migrations` is a table *inside* the database, so it travels with a
-`pg_dump` and a restored copy states its own level without being told. That makes the awkward case
-detectable — a dump taken on a newer deployment than the one restoring it. Migrations are
-forward-only, so `apply.py` refuses it (exit 3) instead of reporting success at a filename it has
-never seen. The fix is always to move the checkout forward; a schema does not go backwards.
+`apply.py` is the Postgres half of the upgrade, and you should know it, because the database keeps
+its own record. `schema_migrations` is a table *inside* the database. It travels with a
+`pg_dump`, so a restored copy states its own level. This also exposes the awkward case: a dump
+from a newer install than the one that restores it. Migrations only go forward, so `apply.py`
+refuses such a dump (exit code 3) and does not report success for a file that it does not know.
+The fix is always to move your checkout forward. A schema does not go back.
 
-The same script finishes a restore, which is the same procedure entered from the other side — data
-arriving at running code rather than code arriving at existing data:
+The same script finishes a restore. It is the same procedure from the other side: data arrives at
+running code, not code at existing data.
 
 ```bash
 bash shared-memory/scripts/update_framework.sh --from-restore
@@ -990,75 +996,96 @@ bash shared-memory/scripts/update_framework.sh --from-restore
 
 ### Update and uninstall — tested procedures, not promises
 
-You are not stuck on the version you installed, and you are not stuck with the installation.
-Both directions are scripts the framework ships and runs on its own test hosts at every release — the
-released pin move to PostgreSQL 17.11, pgvector 0.8.6 and Neo4j 5.26.30 ended with postflight
-passing on the test hosts and the Main workstation ([§23](#23-testing)). The later moves to Neo4j
-`5.26.31-community` and then `5.26.32-community` with pgvector `0.8.7-pg17` (v1.0.36) have not had a postflight run yet.
+You are not stuck with the version that you installed, and you are not stuck with the
+installation. The framework ships scripts for both directions and runs them on its own test
+hosts at every release. The released move to PostgreSQL 17.11, pgvector 0.8.6 and Neo4j 5.26.30
+ended with postflight passing on the test hosts and the Main workstation
+([§23](#23-testing)). Later we moved to Neo4j `5.26.35-community` with pgvector `0.8.7-pg17`,
+and on 2026-12-22 postflight checks A1–A5 and A9 passed on all three of our hosts.
 
-- **Update** (`update_framework.sh`) takes a backup first (quiesced when an admin token is set,
-  online otherwise — it says which), pulls the released code, applies the Postgres migrations and
-  re-verifies the Neo4j constraints, restarts the gateway **by version**, re-syncs every installed
-  skill, and ends with the postflight verification — an update that has not passed postflight
-  reports itself as *unverified*, exit 1, rather than as done. `--dry-run` prints every step and runs
-  nothing. It was exercised on a fresh VM and on a bare-metal host, by an agent, from these
-  instructions, and the defects that surfaced were fixed in the versions that followed.
-  The update path does not move the containers by design: when a release moves an image pin,
-  `reconcile_stack.sh` shows the drift and, on your say-so, pulls the pinned images, recreates the
-  containers and updates the pgvector extension. Then restart the gateway and remove the superseded
-  images, as `OPERATE.md` describes.
-- **Uninstall** (`uninstall_framework.sh --level service|data|all`) is tiered, and `--level` is
-  required because the safe default for an irreversible operation is to say what you mean.
-  `service` stops the gateway and removes the agents' skill directories, touching no data — and is
-  reversible. `data` also removes the containers, volumes, data directories and `.env`; `all` adds
-  the model weights. **The irreversible levels refuse to start unless a backup set exists** (or you
-  say `--no-backup` for a host you mean to throw away), and `--dry-run` shows the refusal too. What
-  is never removed at any level: `~/.shared-memory` — the backup sets, the credential audit trail and
-  the capacity history belong to the host, not the installation — and the checkout itself, whose
-  removal is printed for you to run deliberately.
+- **Update** (`update_framework.sh`) does these steps:
+  1. It takes a backup first. The backup pauses writes when you set an admin token, and runs while
+     the system works otherwise; the script tells you which.
+  2. It gets the released code, applies the Postgres migrations and checks the Neo4j constraints
+     again.
+  3. It restarts the gateway and waits for the **new version**.
+  4. It copies every installed skill again.
+  5. It ends with postflight. An update that has not passed postflight reports itself as
+     *unverified* (exit code 1), not as done.
 
-Some upgrades also need a one-time maintenance script, which you run by hand from `shared-memory/scripts/`:
-`backfill_project_of.py`, `backfill_promote_grounded.py`, `normalize_projects.py`, `reconcile_project_edges.py`
-and `sync_project_registry.py`. The three that ask the gateway for its version (`backfill_project_of.py`,
-`backfill_promote_grounded.py`, `reconcile_project_edges.py`) wait for it without a limit, and all but
-`backfill_promote_grounded.py` wait for a Postgres connect without one, so a Postgres or gateway that accepts
-the connection and never answers is waited for until you stop it. To bound a Postgres connect, put
-`PGCONNECT_TIMEOUT=<seconds>` in front of the command; over ssh, write it inside the remote command.
-Ctrl-C does not stop a Postgres connect, so kill the process (over ssh, on the remote host).
-`backfill_promote_grounded.py` connects through asyncpg, which gives up after 60 seconds, and Ctrl-C pressed
-twice stops its gateway wait. `backfill_domain_of.py` keeps its limits (5 seconds for the Postgres connect,
-10 for the gateway check), because `update_framework.sh --domain-backfill` runs it unattended.
+  `--dry-run` prints every step and runs nothing. We ran it on a new virtual machine and on a
+  physical host, by an agent, from these instructions, and fixed the faults that appeared in later
+  versions. By design, the update does not move the containers. When a release moves an image pin,
+  `reconcile_stack.sh` shows the difference and, if you say so, downloads the pinned images,
+  creates the containers again and updates the pgvector extension. Then restart the gateway and
+  remove the old images, as `OPERATE.md` describes.
+- **Uninstall** (`uninstall_framework.sh --level service|data|all`) works in levels. You must give
+  `--level`, because for an operation that you cannot undo, you have to say what you mean.
+  - `service` stops the gateway and removes the skill folders of the agents. It does not touch
+    data, and you can reverse it.
+  - `data` also removes the containers, volumes, data folders and `.env`.
+  - `all` also removes the model weights.
 
-Two verifiers prove what re-running files cannot — that a fresh install matches a live one, and
-that the graph constraints are actually in force:
+  **The two levels that you cannot undo refuse to start unless a backup exists**, unless you give
+  `--no-backup` for a host that you intend to throw away. `--dry-run` also shows this refusal. No
+  level removes `~/.shared-memory` (the backups, the credential audit record and the capacity
+  history belong to the host, not to the install) or the checkout. The script prints the command
+  that removes the checkout, and you run it yourself.
+
+Some upgrades also need a maintenance script that you run once, by hand, from
+`shared-memory/scripts/`: `backfill_project_of.py`, `backfill_promote_grounded.py`,
+`normalize_projects.py`, `reconcile_project_edges.py` and `sync_project_registry.py`.
+
+These scripts can wait without a limit:
+
+- `backfill_project_of.py`, `backfill_promote_grounded.py` and `reconcile_project_edges.py` ask
+  the gateway for its version and wait for the answer without a limit.
+- All of the scripts except `backfill_promote_grounded.py` wait for a Postgres connection without
+  a limit. So if Postgres or the gateway accepts the connection and never answers, the script
+  waits until you stop it.
+- To limit a Postgres connection, put `PGCONNECT_TIMEOUT=<seconds>` before the command. Over ssh,
+  write it inside the remote command. Ctrl-C does not stop a Postgres connection, so stop the
+  process (over ssh, on the remote host).
+- `backfill_promote_grounded.py` connects through asyncpg, which stops after 60 seconds. Press
+  Ctrl-C twice to stop its wait for the gateway.
+
+`backfill_domain_of.py` keeps its limits (5 seconds for the Postgres connection and 10 for the
+gateway check), because `update_framework.sh --domain-backfill` runs it without a person.
+
+Running the files again cannot prove two things, so two checkers prove them: that a new install
+matches a live one, and that the graph constraints are in force.
 
 ```bash
 uv run --with psycopg2-binary python shared-memory/migrations/verify_schema_init.py
 uv run --with neo4j python shared-memory/migrations/verify_neo4j_init.py          # --apply creates what is missing
 ```
 
-The full schema — every table, label and relationship — is documented in
-[`shared-memory/Documentation/schema.md`](shared-memory/Documentation/schema.md). Entity sub-label
-names widen the schema-compliance allowlist checked in `shared-memory/ontology.yaml` — no writer
-applies a sub-label to a node on its own, so editing the file changes what compliance telemetry
-accepts, not what gets written.
+[`shared-memory/Documentation/schema.md`](shared-memory/Documentation/schema.md) documents the
+full schema: every table, label and relationship. The entity sub-label names in
+`shared-memory/ontology.yaml` widen the list that the schema check accepts. No part of the system
+puts a sub-label on a node by itself, so an edit to that file changes what the compliance
+telemetry accepts, not what gets written.
 
 ### Filtered search at scale — measured
 
-A `--project`/`--domain` filter on `POST /memory/search` was measured, on a throwaway copy,
-against a Seq Scan and an empty-result failure mode as the corpus grows. A majority-selectivity
-filter went from a 519 ms Seq Scan at 74,200 rows to 16 ms with an expression index; a
-minority-selectivity filter (1.8% of rows) went from 128 ms at 74,200 rows to 0 matching rows at
-296,800 rows under HNSW alone — the same filter, on the same data, silently wrong rather than
-slow, because HNSW hands over its candidate set before the post-filter narrows it. Migration
-`036_axis_filter_indexes.sql` adds a B-tree expression index on `(metadata->>'project')`, the
-column the filter actually compares against, plus a GIN index on the domains array (added by the
-same reasoning, unmeasured). The gateway sets `hnsw.iterative_scan = relaxed_order` per pooled
-connection whenever the installed pgvector is >= 0.8 — with it, the minority filter above returned
-22 rows in 217 ms at 296,800 rows instead of 0 — and reports the installed pgvector version and
-whether iterative scan is active on authenticated `/health`. The bundled compose image is pinned
-to `pgvector/pgvector:0.8.7-pg17` for that floor. CPU-host latencies are unmeasured — the numbers
-above are from the 12-core Main workstation (Postgres itself uses no GPU).
+We measured a `--project` or `--domain` filter on `POST /memory/search` on a copy that we could
+throw away, and we watched it as the corpus grew.
+
+- A filter that most rows match took a 519 ms sequential scan at 74,200 rows. With an expression
+  index, it took 16 ms.
+- A filter that few rows match (1.8%) took 128 ms at 74,200 rows. At 296,800 rows, with HNSW
+  alone, it returned **0 matching rows**. It was the same filter on the same data: not slow, but
+  silently wrong. HNSW gives its candidates before the filter narrows them.
+
+Migration `036_axis_filter_indexes.sql` adds a B-tree expression index on
+`(metadata->>'project')`, the column that the filter compares, and a GIN index on the domains
+array (added for the same reason, not measured). When the installed pgvector is 0.8 or later, the
+gateway sets `hnsw.iterative_scan = relaxed_order` on each pooled connection. With it, the filter
+above returned 22 rows in 217 ms at 296,800 rows. Authenticated `/health` reports the installed
+pgvector version and whether iterative scan is on. The compose image is pinned to
+`pgvector/pgvector:0.8.7-pg17` for that minimum version. We have not measured the times on a
+CPU-only host. The numbers above come from the 12-core Main workstation (Postgres does not use a
+GPU).
 
 ## 17. Inference: the encoders and the reasoning LLM
 
@@ -1505,50 +1532,55 @@ is exported in the operator's own shell; it never passes through an agent.
 
 ## 24. Where the mechanism lives
 
-Engineers are pointed at the code. The outbox that keeps two stores atomic, the idempotent save
-path, the gates and thresholds of the dreaming cycle, the exact telemetry contract — each is
-documented where it is implemented: the scripts under `shared-memory/scripts/` (including `rerank_shim.py`, the optional path translator for serving the reranker with vLLM), the schema in
-[`Documentation/schema.md`](shared-memory/Documentation/schema.md), the operations runbook in
-[`Documentation/server-setup.md`](shared-memory/Documentation/server-setup.md), the migration
-chain and its verifiers under `shared-memory/migrations/`, the client contract in
-[`SKILL.md`](shared-memory/SKILL.md), and the invariants in `tests/`. The
-[CHANGELOG](CHANGELOG.md) and the release history record how the system got here.
+Engineers, read the code. Each topic below is documented where it is built:
+
+- the outbox that keeps the two databases atomic, the save that you can safely repeat, the limits
+  and checks of the dreaming cycle, and the exact telemetry contract: the scripts under
+  `shared-memory/scripts/` (with `rerank_shim.py`, the optional path translator for a vLLM
+  reranker);
+- the schema: [`Documentation/schema.md`](shared-memory/Documentation/schema.md);
+- the operations runbook: [`Documentation/server-setup.md`](shared-memory/Documentation/server-setup.md);
+- the migrations and their checkers: `shared-memory/migrations/`;
+- the client contract: [`SKILL.md`](shared-memory/SKILL.md);
+- the rules that must always hold: `tests/`.
+
+The [CHANGELOG](CHANGELOG.md) and the release history record how the system got here.
 
 ## 25. Honest state
 
-- **External content stays the record the agent saved.** The gateway has no fetch path of its
-  own. Synthesis passes treat that content as data, the insight builder neutralises
-  protocol-shaped lines before a model sees them, the graph refuses labels and relationships
-  outside its known set, and the entity gate stops a record from minting vocabulary on its own.
-  Raw facts return verbatim from search, because Tier 1 is the record.
-- **Consolidation is reproducible and preserving.** Thematic folds are deterministic —
-  byte-identical on identical inputs — so structural faithfulness holds by construction.
-  A pre-v1.0.0 audit sampled the live database and verified that **insights** adhere to a machine-owned scaffold
-  (verbatim titles and PG IDs injected by code, limiting LLM synthesis to one-sentence distillates and a closing principle),
-  and that **thematic summaries** are concatenations of the records they were built from.
-  Titles and ids in an insight are inserted by the code; the model writes the one-sentence distillate and the closing principle.
-- **The entity vocabulary is gated at save.** A save naming an entity outside the registry is
-  refused with the exact protocol for minting it, and minting is the operator's act — a new
-  concept enters the graph only when someone says so, and a misspelling never becomes one.
-- **Authentication is bearer-token plus kernel-attested person identity.** Agents present a
-  token the gateway knows by digest. On the local socket the gateway also reads the
-  connecting person from the kernel (`SO_PEERCRED`) and stamps it server-side — never
-  claimed by the client — and can be told to require it for writes. Credential use is written
-  to `~/.shared-memory/logs/credential-audit.jsonl` as it happens. A full backup of both
-  stores runs daily at 03:30 local when `shared-memory-backup.timer` is enabled.
-- **Retrieval returns the record you asked for by its own text.** Asked for a record by a
-  verbatim fragment of itself, the live corpus returns it in the top ten 93% of the time from its
-  opening lines and 85% from its middle, at rank one a little over half the time; when it misses,
-  what wins is a neighbour on the same subject in the same project, not a stranger. Every result of
-  a project, domain or date filter satisfied the filter, no superseded record came back for its own
-  text, and every result carried a qualified reference — 1,200 results across 120 queries, all
-  through the reranked path, half a second each.
-
+- **External content stays as the agent saved it.** The gateway has no way to fetch content
+  itself. The synthesis passes treat content as data. Before a model sees it, the insight builder
+  disarms lines that look like protocol commands. The graph refuses labels and relationships
+  outside its known set, and the entity check stops a record from creating vocabulary by itself.
+  Search returns raw facts word for word, because Tier 1 is the record.
+- **Consolidation can be repeated and keeps the content.** Thematic folds are deterministic: the
+  same inputs give the same bytes, so the structure is faithful by design. An audit before v1.0.0
+  took a sample of the live database. It checked that **insights** follow a frame that the machine
+  owns (the code inserts the titles word for word and the `pg_id` numbers, so the model writes
+  only one-sentence summaries and a last principle), and that **thematic summaries** join the
+  records that they were built from. In an insight, the code inserts the titles and ids, and the
+  model writes the one-sentence summary and the last principle.
+- **A save must pass the entity check.** A save that names an entity outside the registry is
+  refused, with the exact steps to create it. Only an operator creates one. A new concept enters
+  the graph only when a person says so, and a typing error never becomes a concept.
+- **Authentication uses a bearer token and a person identity that the kernel proves.** An agent
+  shows a token that the gateway knows by its digest. On the local socket, the gateway also reads
+  the connecting person from the kernel (`SO_PEERCRED`) and writes it itself; the client cannot
+  claim it. You can require it for writes. The gateway records each use of a credential in
+  `~/.shared-memory/logs/credential-audit.jsonl` as it happens. When you enable
+  `shared-memory-backup.timer`, a full backup of both databases runs each day at 03:30 local time.
+- **Search finds a record from its own text.** We asked for records with a piece of their own
+  text, on the live corpus. The record was in the first ten results 93% of the time from its first
+  lines and 85% from its middle, and at rank one a little over half of the time. When search
+  missed, the winner was a neighbour on the same subject in the same project, not a stranger.
+  Every result of a project, domain or date filter matched the filter, no superseded record came
+  back for its own text, and every result had a qualified reference. These were 1,200 results from
+  120 queries, all through the reranker, half a second each.
 
 ## 26. Direction
 
-Proof-of-possession authentication over the network.
-History lives in the [CHANGELOG](CHANGELOG.md), not here.
+Next: proof-of-possession authentication over the network. The history is in the
+[CHANGELOG](CHANGELOG.md), not here.
 
 ## 27. References
 
