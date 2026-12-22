@@ -251,8 +251,8 @@ nothing.
 
 #### A measured example of that — Intel Arc B580
 
-This is Main workstation configuration 2, and the numbers are read off it. Same two
-models, same payloads, only the serving engine different:
+This is Main workstation configuration 2, and we read the numbers from it. The two models and
+the data sent to them are the same. Only the serving engine differs.
 
 | | `llama-server` (Q8 GGUF, Vulkan) | vLLM (FP16, Level Zero) |
 |---|---|---|
@@ -264,123 +264,136 @@ models, same payloads, only the serving engine different:
 | VRAM, both encoders | 1.3 GB | 5.2 GB of 11.9 |
 | host RAM per encoder process | 6.6–7.8 GiB while running; 7.82 and 7.96 GiB RSS at stop, against the 8 GiB cache ceiling | flat: +35 MiB across 105 full-size reranks |
 
-The last row is the `llama-server` prompt cache, held in host RAM (`--cache-ram`, 8192 MiB by
-default) and of little use to encoders, whose input differs on nearly every request; the two
-processes held ~14 GiB of it between them. vLLM's footprint is fixed and does not move under load:
-a 319-second barrage of 105 maximum-size reranks (56.8 million characters), 288 embeds and 24 real
-searches left VRAM unchanged to the megabyte, with no errors and no kernel GPU resets.
+The last row is the prompt cache of `llama-server`. It is in host RAM (`--cache-ram`, 8192 MiB
+by default), and it helps encoders very little, because almost every request has different
+input. The two processes held about 14 GiB of it together. The memory use of vLLM is fixed and
+does not change under load. A test of 319 seconds, with 105 reranks of maximum size
+(56.8 million characters), 288 embeds and 24 real searches, left VRAM the same to the megabyte.
+There were no errors and no GPU resets in the kernel.
 
-**The Intel-specific parts.** This is not the default image. The file to copy is
-[`shared-memory/ops/intel-arc-b580.yaml`](shared-memory/ops/intel-arc-b580.yaml):
-two `intel/vllm:0.21.0-xpu` services and `rerank_shim.py` as a third service.
-An agent that sees an Arc B580 (`8086:e20b`) may use that file. The default
-stack stays llama.cpp. The image is `intel/vllm:0.21.0-xpu` (28.8 GB on disk; vLLM 0.21.1,
-torch 2.11 with native XPU support, no IPEX). Pass **`--device /dev/dri` *and*
-`-v /dev/dri/by-path:/dev/dri/by-path`** — the second is not optional, because `--device` does not
-pass that directory and without it oneCCL cannot enumerate the GPU and the engine never starts; add
-`-e CCL_ZE_IPC_EXCHANGE=sockets` alongside it. Note also that `--gpu-memory-utilization` behaves as a
-**ceiling, not a reservation**, for a pooling model — there is no KV cache to fill, so 0.3 and 0.6
-produced a footprint within the same 2.05–2.45 GiB band. **It is still checked at start:** vLLM
-refuses to start an engine unless the card's total memory times that value is free at that moment.
-On the B580 (11.93 GiB) that is 7.16 GiB at 0.6 and 3.58 GiB at 0.3, so both encoders ship at 0.3.
-Measured at 0.3: the maximum-size rerank took 3.17–3.19 s median against 3.21 s at 0.6 in the same
-session (the 2.5 s in the table above is an earlier run), VRAM stayed flat across 40 of them with
-nothing moving to host memory, and the reranker restarted with a 3.6 GB speech-to-text model resident
-on the card — 6.3 GiB free, enough for 0.3 and short of the 7.16 GiB that 0.6 requires. Set it low if
-the card is shared. **Two Intel GPUs in one host:** unmasked, each engine also held 191 MiB of device
-memory and 1.8–2.1 GiB of GTT (host memory mapped for the GPU) on the other card. Keep the whole
-`/dev/dri` and `by-path` mounts, set `ZE_ENABLE_PCI_ID_DEVICE_ORDER=1` and `ZE_AFFINITY_MASK` to the
-B580's index among the Intel GPUs in PCI bus order, and recreate both services; that left the other
-card empty. Passing only the B580's `/dev/dri` nodes instead failed in oneCCL
-(`ze_fd_manager fill_device_fds`). A one-card host sets neither variable.
+**The parts that are specific to Intel.** This is not the default image. The file to copy is
+[`shared-memory/ops/intel-arc-b580.yaml`](shared-memory/ops/intel-arc-b580.yaml). It has two
+`intel/vllm:0.21.0-xpu` services and `rerank_shim.py` as a third service. An agent that finds an
+Arc B580 (`8086:e20b`) may use this file. The default stack stays llama.cpp. The image
+`intel/vllm:0.21.0-xpu` uses 28.8 GB on disk. It contains vLLM 0.21.1 and torch 2.11 with native
+XPU support, and no IPEX.
 
-⚠ **Per-card, not per-vendor.** Measured on the Arc B580 (12 GB), the card that serves both
-encoders on the Main workstation. This is not a general "Arc" answer, and it does nothing for an
-AMD card or a CPU-only host.
+- Pass `--device /dev/dri` **and** `-v /dev/dri/by-path:/dev/dri/by-path`. You need the second one,
+  because `--device` does not pass that folder. Without it, oneCCL cannot find the GPU and the
+  engine does not start. Add `-e CCL_ZE_IPC_EXCHANGE=sockets` as well.
+- For a pooling model, `--gpu-memory-utilization` is a **ceiling, not a reservation**. There is no
+  KV cache to fill, so 0.3 and 0.6 used the same 2.05–2.45 GiB.
+- vLLM **still checks this value at start**. It refuses to start an engine unless the total memory
+  of the card multiplied by this value is free at that moment. On the B580 (11.93 GiB) that is
+  7.16 GiB at 0.6 and 3.58 GiB at 0.3. So both encoders ship at 0.3. If another program shares
+  the card, set it low.
+- At 0.3, the rerank of maximum size took a median of 3.17–3.19 s, against 3.21 s at 0.6 in the
+  same session (the 2.5 s in the table above comes from an earlier run). VRAM stayed the same
+  across 40 reranks, and nothing moved to host memory. The reranker also restarted while a
+  speech-to-text model of 3.6 GB was on the card: 6.3 GiB was free, which is enough for 0.3 and
+  not enough for the 7.16 GiB that 0.6 needs.
+- **Two Intel GPUs in one host.** Without a mask, each engine also held 191 MiB of device memory
+  and 1.8–2.1 GiB of GTT (host memory that the GPU uses) on the other card. Keep the whole
+  `/dev/dri` and `by-path` mounts. Set `ZE_ENABLE_PCI_ID_DEVICE_ORDER=1`, and set
+  `ZE_AFFINITY_MASK` to the position of the B580 among the Intel GPUs in PCI bus order. Then
+  create both services again. After that, the other card was empty. When we passed only the
+  `/dev/dri` nodes of the B580, oneCCL failed (`ze_fd_manager fill_device_fds`). A host with one
+  card sets neither variable.
 
-⚠ **`nvtop` counts only the GPU work it is allowed to see.** It reads each GPU-holding process's
-`/proc/<pid>/fdinfo`, and a container's processes run as root by default — so `nvtop` run as your
-user reports the vLLM encoders at 0% while the card is saturated (power draw 35 W idle to ~200 W
-under load). Measured: the same load reads 99% when `nvtop` runs as root. The gateway's GPU-busy telemetry reads
-that figure through `gpu_load.py`, so an inference server in a container on a gated card is
-invisible to it. Grant `nvtop` the capabilities its README prescribes
-(`setcap cap_dac_read_search,cap_sys_ptrace,cap_perfmon+ep "$(command -v nvtop)"` — all three;
-nvtop's own README names only `cap_perfmon`, which is not enough, because listing another user's
-`/proc/<pid>/fd` is a permission check that `cap_dac_read_search` satisfies), re-applied after every
-package update, and confirm with `nvtop -s` under load. Two things about the *gateway's* copy of that
-reading: a unit with `NoNewPrivileges=yes` makes the kernel ignore file capabilities on anything it
-spawns, and a `systemd --user` unit cannot grant them itself (`AmbientCapabilities=` fails with
-`218/CAPABILITIES` — measured). So under a hardened user unit the reading reaches the gateway only if
-the containers run as the gateway's user (`--user`, plus the `render`/`video` groups), which is the
-cleaner fix in any case.
+⚠ **The result is for one card, not for one maker.** We measured it on the Arc B580 (12 GB),
+which serves both encoders on the Main workstation. It is not a general answer for Arc cards, and
+it does nothing for an AMD card or a host without a GPU.
+
+⚠ **`nvtop` counts only the GPU work that it may see.** It reads `/proc/<pid>/fdinfo` of each
+process that uses the GPU. The processes of a container run as root by default. So when your user
+runs `nvtop`, it reports 0% for the vLLM encoders while the card is full (power use goes from
+35 W at rest to about 200 W under load). The same load reads 99% when root runs `nvtop`.
+
+The gateway reads this figure through `gpu_load.py` for its status reports. So it cannot see an
+inference server in a container on a card that has these limits. To fix this:
+
+1. Give `nvtop` the permissions that it needs:
+   `setcap cap_dac_read_search,cap_sys_ptrace,cap_perfmon+ep "$(command -v nvtop)"`.
+   You need all three. The README of `nvtop` names only `cap_perfmon`, which is not enough,
+   because reading `/proc/<pid>/fd` of another user needs `cap_dac_read_search`.
+2. Run the command again after every package update.
+3. Run `nvtop -s` under load to check the result.
+
+The gateway has its own limits here. A unit with `NoNewPrivileges=yes` makes the kernel ignore
+file permissions on every program that it starts. A `systemd --user` unit cannot give these
+permissions itself (`AmbientCapabilities=` fails with `218/CAPABILITIES`). So with a hardened
+user unit, the gateway gets the reading only if the containers run as the same user as the
+gateway (`--user`, plus the `render` and `video` groups). That is the cleaner fix in any case.
 
 #### The machines behind the numbers
 
-A *server* here means the gateway host; *clients* are wherever the skill or the MCP connector runs
-— the same box, or any machine with a route to `:8888` (a tunnel from a laptop on the road is a
-tested client path). OpenClaw runs the skill as a client and has been used against a live gateway.
+Here, a *server* is the gateway host. A *client* is any place where the skill or the MCP
+connector runs: the same machine, or any machine that can reach `:8888`. We tested a tunnel from
+a laptop on the road. OpenClaw runs the skill as a client, and we used it against a live gateway.
 
-Every configuration below was run. A machine you have will sit between two of them: read the
-latency across the row, then between the rows. Putting both encoders on the GPU is the layout to
-use when the card holds them. A layout with only one encoder on the GPU, or with neither, was
-also run and is a working install.
+We ran every configuration below. Your machine probably falls between two of them: compare the
+speed across the row first, and then between rows. If your card can hold both encoders, put both
+on the GPU. We also ran layouts with one encoder on the GPU and with none, and they work.
 
-- **Main workstation configuration 1.** Fedora 44, AMD Ryzen 9 5900X (12 cores), 64 GB RAM.
-  Intel Arc B580, 12 GB, serves both encoders with llama.cpp (Vulkan). The reasoning LLM is
-  online. Full 8192 geometry: 20 × 6K-char documents reranked in 4.7 s. The CPU-only encoder
-  footprints were measured on this machine too, on a 1,300-record corpus, with the CLI agents
-  on the box as clients.
-- **Main workstation configuration 2.** The same machine and the same B580. Both encoders are
-  served by `intel/vllm:0.21.0-xpu` (two containers, one model each), with `rerank_shim.py` in
-  front of the reranker. The reasoning LLM is online. This is the pair serving on that box now.
-  Configuration 1 remains the source of the llama.cpp column in the table above. Reranking a real 22-document candidate set:
-  **0.47 s against 9.43 s**. A search end to end through the delivered client: **0.68 s median
-  against 8.53 s**, and 1.35 s with four searches running at once. **The RAM difference is the
-  larger story:** `llama-server` had been holding roughly **8 GiB per encoder process** in a
-  prompt cache neither an embedder nor a cross-encoder can ever get a hit from — about **16 GB
-  across the pair, and still growing after two days of uptime**. Stopping them returned it, which
-  we measured directly rather than inferred: **+8.06 GiB** and **+12.29 GiB** of available memory
-  against RSS figures of 7.96 and 7.82 GiB, while an untouched third `llama-server` on the other
-  card did not move a byte. The vLLM pair holds a fixed footprint instead — **+35 MiB across 105
-  maximum-size reranks**, and VRAM unchanged to the megabyte through a 319-second barrage. The
-  two llama.cpp processes had been holding about 16 GB of RSS (7.96 and 7.82 GiB); available
-  memory rose by 8.06 GiB and 12.29 GiB when they stopped. VRAM went from 1.3 to 5.2 GB of 11.9.
-- **d9400 — embedder on the GPU, reranker on the CPU.** The small-card example. Intel i5-9400F
-  (6 cores), 15 GB RAM + 16 GB swap, AMD Radeon RX 580 4 GB. Embedder on the card (~672 MB
-  VRAM; 500/3,000/6,000-char embeds in 0.06/0.19/0.38 s). Reranker on the CPU (~106 s per
-  20 × 5.8K-char documents; RSS steps once from 3.9 to 7.9 GiB and stays there). Reasoning LLM
-  online. A night's battery: 21 saves at ~0.3 s each, REM and NREM through to completion, zero
-  OOM, zero restarts. The knobs are the four replica lines in
+- **Main workstation configuration 1.** Fedora 44, AMD Ryzen 9 5900X (12 cores), 64 GB RAM. An
+  Intel Arc B580 with 12 GB serves both encoders with llama.cpp (Vulkan). The reasoning LLM is
+  online. With the full 8192 window, the reranker scored 20 documents of 6K characters in 4.7 s.
+  We also measured the memory use of encoders on the CPU on this machine, on a corpus of
+  1,300 records, with the CLI agents on the same machine as clients.
+- **Main workstation configuration 2.** The same machine and the same B580. Two
+  `intel/vllm:0.21.0-xpu` containers serve the encoders, one model each, with `rerank_shim.py` in
+  front of the reranker. The reasoning LLM is online. This is the pair that serves on that machine
+  now. The llama.cpp column in the table above comes from configuration 1. A rerank of a real set
+  of 22 candidates took **0.47 s against 9.43 s**. A full search through the delivered client took
+  a median of **0.68 s against 8.53 s**, and 1.35 s with four searches at the same time.
+
+  **The RAM difference matters more.** `llama-server` held about **8 GiB for each encoder
+  process** in a prompt cache that neither an embedder nor a cross-encoder can ever use. That was
+  about **16 GB for the pair, and it still grew after two days**. We stopped the two processes and
+  measured the memory: available memory rose by **8.06 GiB** and **12.29 GiB** (the processes held
+  7.96 and 7.82 GiB of RSS), while a third `llama-server` on the other card did not change. The
+  vLLM pair holds a fixed amount instead: **+35 MiB across 105 reranks of maximum size**, and no
+  change in VRAM during the test of 319 seconds. VRAM went from 1.3 to 5.2 GB of 11.9.
+- **d9400: embedder on the GPU, reranker on the CPU.** This is the small-card example. Intel
+  i5-9400F (6 cores), 15 GB RAM and 16 GB swap, AMD Radeon RX 580 with 4 GB. The embedder is on
+  the card (about 672 MB of VRAM; embeds of 500, 3,000 and 6,000 characters took 0.06, 0.19 and
+  0.38 s). The reranker is on the CPU (about 106 s for 20 documents of 5.8K characters; its RSS
+  grows once from 3.9 to 7.9 GiB and stays there). The reasoning LLM is online. In one night of
+  tests, 21 saves took about 0.3 s each, REM and NREM ran to completion, and there were no
+  out-of-memory errors and no restarts. The settings are the four replica lines in
   [§17](#17-inference-the-encoders-and-the-reasoning-llm).
-- **glxvm — production gateway.** Ubuntu 26.04, 6 vCPU on a Xeon E3-1230 v3, 20 GB RAM,
+- **glxvm: production gateway.** Ubuntu 26.04, 6 virtual CPUs on a Xeon E3-1230 v3, 20 GB RAM,
   AMD Radeon RX 580 with 8 GB. Both encoders run on that card (llama.cpp, Vulkan,
-  `--flash-attn on`), with RAM left over for the stores and the gateway. The reasoning LLM is
+  `--flash-attn on`), with memory left for the databases and the gateway. The reasoning LLM is
   online. Postgres and Neo4j run on the same host
   ([§17](#17-inference-the-encoders-and-the-reasoning-llm)).
-- **Tested: CPU only, remote embedder.** 6 vCPU of a Xeon E3-1230 v3, 14 GB RAM, no swap, no
-  GPU, 30 GB disk, Ubuntu Server 26.04. Reranker on CPU, embedder served by an LM Studio box on
-  the LAN (BGE-M3 Q8, cosine 0.9995–0.9997 against the local encoder on identical text; ~5×
-  faster on 6K-char inputs). Held with 2.0–2.2 GB available through a full search battery. At
-  11 GB the same VM restarted its reranker twice and lost the local embedder to the OOM killer
-  once, which is why that row says 14. Search: ~1.3 s in unranked vector order, 79–81 s with the
-  reranker scoring the full default payload.
-- **Tested: GPU-less VM, encoders and the LLM on one LAN box.** The same VM, with the LAN box
-  also serving a small quantized Gemma (~2B, ~7K context) as the reasoning model. Postflight
-  passed, including a live completion on a thinking model, and REM returned a faithful summary.
-- **Below the floor — a 2018 budget laptop, tested.** Two AMD cores, 3.2 GB usable RAM,
-  integrated graphics. Not a supported configuration; a measured account of what breaks and in
-  what order. The stack would not start as shipped (Neo4j's RAM check); with the small-host
-  values in `.env.example` the whole storage layer fits in about a gigabyte. The CPU encoders
-  were the wall — a 3 KB record blew past the save timeout, and the gateway's health endpoint
-  said so, projecting the embedder at a fortieth of the assumed throughput. The same Vulkan
-  encoder image then loaded BGE-M3 on the 2015 Radeon iGPU and turned that failing save into an
-  eleven-second success — with the caveat that an iGPU's memory *is* system RAM, pinned. Every
-  refusal on the way down was explicit and every degradation visible in telemetry.
+- **Tested: CPU only, with a remote embedder.** 6 virtual CPUs of a Xeon E3-1230 v3, 14 GB RAM,
+  no swap, no GPU, 30 GB disk, Ubuntu Server 26.04. The reranker runs on the CPU. An LM Studio
+  machine on the local network serves the embedder (BGE-M3 Q8; cosine similarity 0.9995–0.9997
+  against the local encoder for the same text; about 5 times faster on inputs of 6K characters).
+  It held through a full set of searches with 2.0–2.2 GB of memory free. With 11 GB, the same
+  virtual machine restarted its reranker twice and lost the local embedder to the out-of-memory
+  killer once, which is why that row says 14. A search took about 1.3 s in vector order without
+  a rerank, and 79–81 s when the reranker scored the full default set.
+- **Tested: a virtual machine without a GPU, with encoders and LLM on one local machine.** The same
+  virtual machine, with the local machine also serving a small quantized Gemma (about 2B, about 7K
+  context) as the reasoning model. Postflight passed, including a live completion on a thinking
+  model, and REM returned a faithful summary.
+- **Below the minimum: a budget laptop from 2018 (tested).** Two AMD cores, 3.2 GB of usable RAM,
+  integrated graphics. We do not support this setup. This is a measured record of what fails, and
+  in what order. The stack did not start as shipped, because of the RAM check of Neo4j. With the
+  values for small hosts in `.env.example`, all the storage fits in about a gigabyte. The CPU
+  encoders were the limit: a record of 3 KB took longer than the save timeout. The health
+  endpoint of the gateway said so, and estimated that the embedder ran at a fortieth of the
+  expected speed. The same Vulkan encoder image then loaded BGE-M3 on the 2015 Radeon
+  integrated GPU, and the save that failed succeeded in eleven seconds. Note that the memory of an
+  integrated GPU is system RAM, and it stays reserved. Every refusal was clear, and every loss of
+  quality showed in the telemetry.
 
-**Latency, so a neighbouring machine can be placed.** The rows are the configs above. A 6-core
-CPU rerank of 20 × 5.8K-character documents is about 106 s (d9400). The same 20 × 6K set on the
-12 GB card under llama.cpp is 4.7 s. The full window (22 × 24,576 characters) was measured on
-vLLM at 2.5 s, and was not measured on llama.cpp.
+**Speed, so that you can place your own machine.** The rows are the setups above. A rerank of
+20 documents of 5.8K characters on a 6-core CPU takes about 106 s (d9400). The same kind of set,
+with 6K characters, takes 4.7 s on the 12 GB card with llama.cpp. We measured the full window
+(22 × 24,576 characters) on vLLM at 2.5 s. We did not measure it on llama.cpp.
 
 | Config | Embedder | Reranker | Measured |
 |---|---|---|---|
@@ -391,74 +404,90 @@ vLLM at 2.5 s, and was not measured on llama.cpp.
 | 12-core desktop, both encoders on CPU | CPU | CPU | search 28–33 s |
 | 14 GB VM | remote embedder | CPU | search ~1.3 s unranked; 79–81 s with the reranker on the full default payload |
 
-Moving the reranker from the CPU (d9400, ~106 s) onto a 12 GB card (configuration 1, 4.7 s, or
-configuration 2, 0.47 s) is the gain. Moving only the embedder, which is what a 4 GB card can
-hold, is already the difference between a save that waits on a CPU embed and the 0.06–0.38 s
-embeds on d9400.
+The large gain comes when you move the reranker from the CPU (d9400, about 106 s) to a 12 GB
+card (configuration 1 at 4.7 s, or configuration 2 at 0.47 s). If your card holds only the
+embedder, as a 4 GB card does, you already gain a lot: a save does not wait for an embed on the
+CPU, and embeds on d9400 take 0.06–0.38 s.
 
 #### To be tested
 
-- **WSL install** — To be tested...
-- **Podman install** — To be tested... -- will need different .yaml file
-  (the `podman-docker` shim and the design's independence from the daemon are discussed in
-  [§14](#14-os-prerequisites); no end-to-end install has been run).
-- **macOS** — unified memory redraws the RAM/VRAM split entirely; no run on record.
+- **WSL install**: to be tested.
+- **Podman install**: to be tested. It will need a different `.yaml` file. See
+  [§14](#14-os-prerequisites) for the `podman-docker` shim and why the design does not depend on
+  the container daemon. We have not run an install from start to end.
+- **macOS**: unified memory changes the split between RAM and VRAM completely. We have no run on
+  record.
 
-**Disk, itemised (measured):** container images 1.8–3 GB (pgvector 0.6 GB + Neo4j 1.0 GB + llama.cpp
-0.2 GB CPU or 1.2 GB Vulkan) · encoder models 1.2 GB · database stores 0.8 GB at 1,300 records,
-growing with the corpus · your reasoning model if local (8.4 GB for the 14B example) · the OS
-itself (a headless Linux server installs in ~3 GB and idles under half a gigabyte of RAM; a
-desktop OS beside the deployment costs gigabytes of both — budget it as the separate thing it
-is).
+**Disk use (measured):**
 
-**Software:** Docker + Docker Compose v2, installed from
-[Docker's own instructions](https://docs.docker.com/engine/install/) ·
-[`uv`](https://docs.astral.sh/uv/), installed from
-[Astral's own instructions](https://docs.astral.sh/uv/getting-started/installation/)
-(recommended — every command here uses it; or Python 3.11+ with `pip`) · a server for your
-reasoning LLM on `:5000` (LM Studio, `llama-server`, or any OpenAI-compatible endpoint), or an
-online provider — the embedder and reranker run as Docker containers from the compose file · at
-least one consumer: a CLI agent through the skill (Claude Code, Antigravity CLI, Grok, Codex CLI,
-OpenClaw) and/or an MCP host through the connector (LM Studio, opencode — [§21](#21-the-mcp-install-any-mcp-host-one-connector)).
+- container images: 1.8–3 GB (pgvector 0.6 GB, Neo4j 1.0 GB, llama.cpp 0.2 GB for CPU or 1.2 GB
+  for Vulkan);
+- encoder models: 1.2 GB;
+- databases: 0.8 GB at 1,300 records, and they grow with the corpus;
+- your reasoning model, if it is local: 8.4 GB for the 14B example;
+- the operating system. A Linux server without a desktop installs in about 3 GB and uses less than
+  half a gigabyte of RAM at rest. A desktop system beside the deployment costs gigabytes of disk
+  and RAM, so budget it separately.
 
-**Runtime components — the shipped, pinned baseline (pins rechecked 2026-12-20, not a postflight of 5.26.34).** The compose file names
-exact image tags, never floating ones, and these are requirements in their own right:
+**Software you need:**
+
+- Docker and Docker Compose v2, installed with
+  [the instructions of Docker](https://docs.docker.com/engine/install/);
+- [`uv`](https://docs.astral.sh/uv/), installed with
+  [the instructions of Astral](https://docs.astral.sh/uv/getting-started/installation/). We
+  recommend it, and every command here uses it. You can use Python 3.11 or later with `pip`
+  instead;
+- a server for your reasoning LLM on `:5000` (LM Studio, `llama-server` or any OpenAI-compatible
+  endpoint), or an online provider. The embedder and the reranker run as Docker containers from
+  the compose file;
+- at least one client: a CLI agent through the skill (Claude Code, Antigravity CLI, Grok,
+  Codex CLI, OpenClaw), or an MCP host through the connector (LM Studio, opencode;
+  [§21](#21-the-mcp-install-any-mcp-host-one-connector)), or both.
+
+**Runtime components: the versions that ship.** The compose file names exact image tags, never
+floating ones (except llama.cpp, see the table), and these versions are requirements:
 
 | Component | Shipped pin | Floor, and why |
 |---|---|---|
 | PostgreSQL | **17.12** via `pgvector/pgvector:0.8.7-pg17` | 17.x; the tag was rebuilt 2026-11-12, and a host that pulled it earlier keeps its earlier 17.x (17.11) until it pulls again and recreates the container; 17.11 and later carry the 2026-08-13 security release (`pg_dump` CVE-2026-19385, `psql \unrestrict` CVE-2026-18408 — paths the backup and restore scripts exercise) |
 | pgvector | **0.8.7** (same image) | **≥ 0.8** — `hnsw.iterative_scan` is what keeps a selective `--project`/`--domain` filter from returning nothing at scale ([§16](#16-databases-initialise-verify-upgrade)); ≥ 0.8.4 for the HNSW-vacuum corruption fixes; 0.8.7 fixes the IVFFlat index-build overflow (CVE-2026-103484). The gateway reads the installed version at startup and reports it on authenticated `/health` |
-| Neo4j | **5.26.34** Community, `neo4j:5.26.34-community` | the 5.26 **LTS** line (supported to 2028-06); APOC and Graph Data Science load at container start |
+| Neo4j | **5.26.35** Community, `neo4j:5.26.35-community` | the 5.26 **LTS** line (supported to 2028-06); APOC and Graph Data Science load at container start |
 | llama.cpp server images | `ghcr.io/ggml-org/llama.cpp:server` / `:server-vulkan` | still floating — pinned after an encoder-host test |
 
-A pin moves only deliberately, and every move is recorded in the `CHANGELOG` with its reason; a
-security fix in a path the framework exercises is taken at the next release regardless of the
-cycle. The policy, the licence position on each component and the current check are in
-[`SECURITY.md`](SECURITY.md) and [`THIRD_PARTY.md`](THIRD_PARTY.md).
+We change a pin only on purpose, and the `CHANGELOG` records each change and its reason. When a
+security fix covers a path that the framework uses, we take it at the next release, whatever the
+release cycle. [`SECURITY.md`](SECURITY.md) and [`THIRD_PARTY.md`](THIRD_PARTY.md) give the
+policy, the licence position for each component and the current check.
 
-Both come from the vendors' own instructions rather than your distribution's packages — one baseline
-that behaves the same across Debian, Ubuntu and Fedora, and the default these steps assume. A distro
-package may work (Fedora's `moby-engine` is what the Main workstation runs), but
-it is a different version and layout. Switching an existing machine from a distro package to the
-vendor's repository is its own exercise — do it before installing the framework, not after.
-⚠ uv's installer puts it in `$HOME/.local/bin`. That is on *your* PATH, but not necessarily on the
-PATH of a service or an agent process — which is why an agent can fail to run the skill on a machine
-where you run it fine.
+Install Docker and `uv` with the instructions of their makers, not with the packages of your
+Linux distribution. You then get one baseline that behaves the same on Debian, Ubuntu and Fedora,
+and the steps here assume it. A distribution package may work (the Main workstation runs Fedora's
+`moby-engine`), but its version and layout differ. If you want to move an existing machine from a
+distribution package to the repository of the maker, do that before you install the framework.
 
-**Reasoning LLM (your choice — local on `:5000`, or an online provider):** any OpenAI-compatible
-endpoint works. Tested end to end for REM enrichment and NREM consolidation: **google/gemma-4-12b**
-(load it text-only; set `DREAM_TEMPERATURE=0.6`, Gemma degrades at lower temperatures) and
-**Qwen3-14B** at Q4 locally, and **DeepSeek** (`deepseek-chat`) as an online provider through
-`LLM_BACKENDS_JSON` — a full dreaming run there measured 30 requests, ~106,000 tokens, under two
-minutes, zero failures. On the 8 GB tier a 7–8B model is the practical pick. Model choice affects
-graph quality — see
+⚠ The `uv` installer puts `uv` in `$HOME/.local/bin`. That folder is on *your* PATH, but maybe not
+on the PATH of a service or an agent process. That is why an agent can fail to run the skill on a
+machine where you can run it.
+
+**Reasoning LLM (your choice: local on `:5000`, or an online provider).** Any OpenAI-compatible
+endpoint works. We tested REM enrichment and NREM consolidation from start to end with:
+
+- **google/gemma-4-12b** (load it text-only, and set `DREAM_TEMPERATURE=0.6`, because Gemma gets
+  worse at lower temperatures);
+- **Qwen3-14B** at Q4, locally;
+- **DeepSeek** (`deepseek-chat`) as an online provider through `LLM_BACKENDS_JSON`. A full
+  dreaming run there used 30 requests and about 106,000 tokens, took under two minutes and had no
+  failures.
+
+On an 8 GB card, a 7–8B model is the practical choice. The model affects the quality of the
+graph. See
 [*GraphRAG's Hidden Cost*](https://www.linkedin.com/pulse/graphrags-hidden-cost-youre-always-paying-question-when-motsenigos-w81pc/).
 
-**Optional — [`nvtop`](https://github.com/Syllo/nvtop):** if installed, the gateway reports
-whether your GPU is busy on `/health` — a reading for you, not a gate the dreaming daemons wait on. It only sees
-GPU work from processes it may inspect: an inference server in a container (root by default) reads
-as idle unless `nvtop` carries `cap_dac_read_search,cap_sys_ptrace,cap_perfmon` or the container runs
-as your user.
+**Optional: [`nvtop`](https://github.com/Syllo/nvtop).** If you install it, `/health` reports
+whether your GPU is busy. This is information for you; the dreaming daemons do not wait on it.
+`nvtop` sees only GPU work from processes that it may read. An inference server in a container
+(root by default) shows as idle unless `nvtop` has
+`cap_dac_read_search,cap_sys_ptrace,cap_perfmon`, or the container runs as your user.
 
 ### Steps
 
@@ -886,7 +915,7 @@ verifies it; by hand it is
 ## 15. The stack: Docker Compose
 
 `shared-memory/ops/postgres_neo4j_limits.yaml` defines six services, four of them on by default: **postgres** (pgvector, pinned
-`0.8.7-pg17`), **neo4j** (pinned `5.26.34-community`, with APOC + the required GDS plugin), and the two
+`0.8.7-pg17`), **neo4j** (pinned `5.26.35-community`, with APOC + the required GDS plugin), and the two
 llama.cpp inference containers —
 **retriever-api** (BGE-M3 embedder, `:8070`) and **reranker-api** (BGE-Reranker-v2-m3, `:8071`).
 The file is `${VAR}`-parametrized: host paths and passwords come from `shared-memory/.env`
