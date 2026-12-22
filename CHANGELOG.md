@@ -9,15 +9,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.2.20] - 2026-12-22
 
-This release changes no API: `API_VERSION` stays 7. It fixes faults found by testing the 1.2.19 release end to end.
+This release changes no API: `API_VERSION` stays 7. It fixes faults found while testing and reviewing the 1.2.19 release.
 
 ### Fixed
 - On a host with no gateway user unit, `check_config.py` could say the gateway would boot when it would refuse, and the reverse. It now reads the shell and the env file in the gateway's order. A gateway installed as a system unit is not detected.
-- `check_config.py` and `migrate_env.py --apply` now name a setting that is written more than once in the env file, because the gateway does not treat repeated lines consistently. No value is printed, and no result changes.
-- With `SECURE_ENV_FILE` set, `check_config.py` treated the env file as a secret and advised overwriting it.
-- The telemetry record-type breakdown counted a record saved without a type as "(untagged)". It now counts as a fact.
+- `check_config.py` and `migrate_env.py --apply` now warn when a setting is written more than once in the env file, because the gateway does not treat repeated lines consistently. The warning prints no value and does not change the result.
+- With `SECURE_ENV_FILE` set, `check_config.py` read the env file as if it were a secret, and could advise overwriting it. It no longer does this.
+- The telemetry record-type breakdown counted a record saved without a type as "(untagged)". Such a record now counts as a fact.
 - An empty `migrate_env.py --gateway-unit` now means the same as leaving the option out.
-- The test suite sent requests to a gateway running on the same machine, and could use a real token from the shell. It now refuses both.
+- The test suite sent requests to a gateway running on the same machine, and could use a real token from the shell. A test that connects to the local gateway port now fails, and the suite ignores `AGENT_TOKEN` from the shell. Programs started by a test are not covered by the port check.
 - The exit codes described in `shared-memory/ops/README.md` now match `check_config.py`.
 
 ### Changed
