@@ -1132,6 +1132,11 @@ def _normalize_domains(metadata: dict) -> dict:
 async def save_artifact(content: str, metadata_json: str = "{}") -> str:
     """Store an artifact in shared memory through the Hive-Mind Gateway.
 
+    Write the record in Simplified Technical English: put the point in the first
+    sentence, put one idea in each sentence, use active voice, aim for 25 words
+    or fewer (20 in an instruction) and use one term for one thing. Keep quotes,
+    commands, numbers and error text exactly. Do not drop evidence to be brief.
+
     Returns, as JSON text, the object the CLI prints for its twin: the
     gateway's reply (`status`, `pg_id`, `neo4j`, `message`, and the `*_resolved`
     fields it adds). A refusal or a transport failure returns the CLI's error
@@ -1313,6 +1318,11 @@ async def save_decision(
 ) -> str:
     """Save an architectural or design decision with full PROV-O provenance.
 
+    Write the record in Simplified Technical English: put the point in the first
+    sentence, put one idea in each sentence, use active voice, aim for 25 words
+    or fewer (20 in an instruction) and use one term for one thing. Keep quotes,
+    commands, numbers and error text exactly. Do not drop evidence to be brief.
+
     Returns, as JSON text, the object the CLI prints for its twin: the
     gateway's reply (`status`, `pg_id`, `neo4j`, `message`, and the `*_resolved`
     fields it adds). A refusal or a transport failure returns the CLI's error
@@ -1466,6 +1476,11 @@ async def save_retrospective(
     """Record an outcome for an existing Decision as a full retrospective
     record: its own searchable record plus a Retrospective node behind the
     decision's HAD_OUTCOME trigger edge.
+
+    Write the record in Simplified Technical English: put the point in the first
+    sentence, put one idea in each sentence, use active voice, aim for 25 words
+    or fewer (20 in an instruction) and use one term for one thing. Keep quotes,
+    commands, numbers and error text exactly. Do not drop evidence to be brief.
 
     Returns, as JSON text, the object the CLI prints for its twin: the
     gateway's reply (`status`, `pg_id`, `neo4j`, `message`, and the `*_resolved`

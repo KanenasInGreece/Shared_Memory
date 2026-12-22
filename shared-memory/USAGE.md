@@ -15,7 +15,7 @@ No entities: ask once, accept none, and send the save without `entities`. Do not
 Decision, after one batched ask (facts and roles, alternatives, confidence, conditions):
 
 ```
-save_decision --title "Sort locks by name" --decided-by "Xenofon" --rationale "In the context of two-lock deadlocks, we chose name order over a global lock, accepting a sort on the hot path." --grounded-in "601:based_on" --alternatives "one global lock" --confidence high --elicited
+save_decision --title "Sort locks by name" --decided-by "Xenofon" --rationale "Two locks caused deadlocks. We sort locks by name and do not use a global lock. We accept a sort on the hot path." --grounded-in "601:based_on" --alternatives "one global lock" --confidence high --elicited
 ```
 
 `--assisted-by` is the model. `--decided-by` is the person. The gateway overwrites `source`.

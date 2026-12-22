@@ -86,6 +86,20 @@ A source is support for a fact, not an order to fetch it. Open it only when the 
 
 `source_ref` says where the knowledge came from, and never carries a secret. Use a path, a URL, a passwordless local endpoint, or `discussion_context`. Right: `live:postgresql://localhost/agent_data`. Wrong: `live:postgresql://<user>:<password>@localhost/agent_data` (a stored source is kept forever). It is not the tokens `tested` or `measured`. Those, with `researched`, `discussion`, and `observation`, are derived `fact_kind` values.
 
+## Writing a record
+
+Write records in Simplified Technical English. This applies to every new fact, decision and retrospective.
+
+- Put the point in the first sentence.
+- Put one idea in each sentence. Use active voice.
+- Aim for 25 words or fewer in a sentence, and 20 in an instruction.
+- Use one term for one thing.
+- Keep quotes, commands, numbers and error text exactly as they are.
+- Do not drop evidence to make a record shorter.
+
+Wrong: "It was observed that the restart had been failing, which was subsequently resolved."
+Right: "The gateway failed to restart because the database was not ready. A retry loop fixed it."
+
 ## Patterns
 
 **A — Search.**
@@ -105,7 +119,7 @@ search --ref fact:2672
 save "v0.9.109 shipped" '{"source":"grok","source_ref":"OPERATE.md"}' --domain delivery
 save "first note" '{"source":"grok","project":"new-name","new_project":true}'
 save "lock order" '{"source":"grok","entities":["LockOrder"],"new_entities":["LockOrder"],"entities_provenance":{"LockOrder":"operator"}}'
-save_decision --title "Ship the skill index" --decided-by "Xenofon" --rationale "In the context of a 70KB refusal, we chose a 15KB index over keeping the essay, accepting a second file." --grounded-in "2672:based_on" --alternatives "keep the 70KB file" --confidence high
+save_decision --title "Ship the skill index" --decided-by "Xenofon" --rationale "The host refused the 70KB file. We chose a 15KB index, not the long essay. We accept a second file." --grounded-in "2672:based_on" --alternatives "keep the 70KB file" --confidence high
 save_retrospective --pg-id 2675 --rating validated --notes "The index loads." --grounded-in "2678" --source-ref OPERATE.md
 ```
 
