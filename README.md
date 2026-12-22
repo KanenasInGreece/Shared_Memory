@@ -594,35 +594,37 @@ running system: `install_framework.sh`, `preflight.sh`, `init_db.sh`, `bootstrap
 
 ### Troubleshooting — problems you might run into
 
-Nothing below is a failure the shipped defaults produce on their own: every entry was met on a
-real install by a person or an agent, and each one has since been given a guard — a preflight
-line, a refusal with the remedy in it, or a documented step. This table exists so that when the
-guard speaks, you recognise what it is telling you. **An agent following [`OPERATE.md`](OPERATE.md)
-handles every install-time entry here on its own** — it has, on each of the installs these rows
-came from: the Docker source, `uv` on the agent's PATH, the Neo4j ownership and password shape,
-the small-host preset, the restart after minting, roles, project registration and the migration
-ledger are all steps it runs or checks. Two rows are yours: the first-boot network need for the
-Neo4j plugins, and the reranker dial, which is tuning after the install is proven.
+The shipped defaults do not cause any of the failures below on their own. A person or an agent
+met each one on a real install. Each one now has a guard: a preflight line, a refusal that states
+the remedy, or a documented step. The table helps you to understand what a guard tells you.
+
+**An agent that follows [`OPERATE.md`](OPERATE.md) handles every install-time entry here by
+itself.** It did so on each install that these rows came from. The Docker source, `uv` on the
+agent's PATH, the ownership of the Neo4j folders and the shape of the password, the settings for
+small hosts, the restart after you create tokens, the roles, the project registration and the
+migration record are all steps that it runs or checks. Two rows are for you: the network that the
+Neo4j plugins need at first start, and the reranker setting, which you tune after the install is
+proven.
 
 | Symptom | What is going on | What to do |
 |---|---|---|
-| **`preflight.sh` fails on "docker not found"** (Fedora, RHEL) | The distribution ships podman; the helper scripts call the docker CLI. | Install Docker Engine + Compose v2 from Docker's own instructions (§14); preflight names the packages. The `podman-docker` shim is a path we expect to work but have not run end to end. |
-| **The skill "works for me" but not for the agent** — it answers from memory or saves nothing, with no error | `uv` was installed the upstream way, so it lives in `$HOME/.local/bin` and is only on the PATH when your shell profile loads; an agent spawning a profile-free shell cannot see it. This is the normal outcome of a correct install, not a misconfiguration. | Symlink `uv` onto the system PATH (`sudo ln -s "$(command -v uv)" /usr/local/bin/uv`) or set PATH in that agent's own configuration. Preflight warns about exactly this. |
-| **Neo4j crash-loops: "/import is not accessible"** | The container steps down to uid 7474 and cannot write — or, on a modern Fedora, cannot even traverse a `0700` home directory to reach — its mounted dirs. | `install_framework.sh` chowns `import` and `plugins` (the image fixes `data` and `logs` itself) and preflight verifies them; by hand: `sudo chown -R 7474:7474 $NEO4J_HOST_DIR/{data,logs,import,plugins}` (§14). |
-| **Neo4j crash-loops: "neo4j/… is invalid"** | The password contains `/` (base64 output does), which `NEO4J_AUTH=neo4j/<password>` cannot carry. | Generate hex (`openssl rand -hex 20`), update `.env`, recreate the container. The installer's prompts refuse a Neo4j password containing `/`, and refuse any typed password of 8 characters or fewer. An **empty** answer depends on which path you are on: on a **first install** it generates a strong hex password inside the script — never displayed, never logged, written straight to `shared-memory/.env` at mode 600 — while on an **overwrite** of an existing `.env` it re-prompts instead, because Postgres and Neo4j were already initialised with the old password and a new one would lock you out of both. |
-| **Neo4j: "Invalid memory configuration — exceeds physical memory"** | Host RAM is below the shipped heap max plus pagecache (2G + 2G). The ~8 GB figure in the table above is the whole-stack floor, not this check. | Set the small-host preset (`NEO4J_HEAP_INITIAL/MAX`, `NEO4J_PAGECACHE`) from `.env.example`; preflight's RAM check tells you which tier you are on. |
-| **Neo4j does not come up on first boot, no network** | `NEO4J_PLUGINS` fetches APOC and Graph Data Science at container start — first boot needs internet, and a crash-loop refetches on every retry. | Give the host a route out for the first start, or pre-place the plugin jars in `plugins/`. |
-| **401 Unauthorized** | `AGENT_TOKEN` missing from the agent's skill `.env`, or minted after the gateway last started — the registry is read at startup. A **re-minted** token is a third case: rotating an identity replaces its registered digest, so a client still holding the previous token now fails auth on **every** request, reads included, until it re-reads the file. | `doctor` names which side is at fault. Restart the gateway after minting (`bootstrap_tokens.sh` says so). A client reads its token once at startup, so after a re-mint make it re-read: respawn the memory **MCP server** — a full host restart, or disabling then re-enabling just that server where the host supports per-server reload (§19, §21) — or restart a long-running CLI agent; a one-shot CLI invocation already picks it up on its next run. |
-| **"Gateway refused this request (HTTP 403): Read-only token…"** on save | The token is valid but minted with `--role read`; the gateway refuses the write and says why. | Use a write-capable identity for that agent, or accept that this one only searches. (Older clients reported this as "coordinator unreachable" — upgrade the skill if you see that.) |
-| **First save refused: `project_unknown`** | A fresh corpus has no registered projects; the gateway never registers one on the strength of a save. | Answer the refusal: confirm the spelling and re-send with `new_project` (the skill asks you first — see `SKILL.md`). Expected on every new install — it is the guard against a typo becoming a project. |
-| **503 on save/search** | Embedder or reranker down or `unhealthy` — usually a wrong model path. | `docker compose ps` first, then `curl :8888/health` (§15, §17). Saves abort rather than store a record without a vector. |
-| **Search answers, but slowly, or unranked** | On a 6-core CPU reranker, 20 documents of about 5.8K characters took ~106 s. Under load the gateway serves vector order and marks scores null rather than invent them. | `RERANK_MAX_DOC_CHARS` is the dial; `/health` shows the capacity projection the client sizes its wait from (§3 Resources, §17). |
-| **Upgrade runs `apply.py` and the migration ledger is empty** | An install older than v0.9.44 created the schema without recording which migrations it embodied. | `apply.py --adopt` once; `init_db.sh` now adopts at creation, so a fresh install never sees this. |
-| **Silent DB failures (Fedora)** | inotify limits, or a mount missing its `:z` label under SELinux. | §14, §15. |
-| *Bonus:* **the agent "doesn't know" earlier facts** | The skill was never invoked. | Activate it and ask the agent to search shared memory first. |
+| **`preflight.sh` fails with "docker not found"** (Fedora, RHEL) | These distributions ship podman, and the helper scripts call the `docker` command. | Install Docker Engine and Compose v2 with the instructions of Docker (§14); preflight names the packages. We expect the `podman-docker` shim to work, but we have not run it from start to end. |
+| **The skill works for you but not for the agent.** It answers from memory or saves nothing, with no error | The upstream installer puts `uv` in `$HOME/.local/bin`. That folder is on the PATH only when your shell profile loads. An agent that starts a shell without a profile cannot see `uv`. This is normal for a correct install. | Link `uv` into the system PATH (`sudo ln -s "$(command -v uv)" /usr/local/bin/uv`), or set PATH in the configuration of that agent. Preflight warns you about this. |
+| **Neo4j restarts again and again: "/import is not accessible"** | The container runs as user 7474. That user cannot write to its mounted folders, or on a recent Fedora cannot even pass through a home directory with mode `0700` to reach them. | `install_framework.sh` sets the owner of `import` and `plugins` (the image fixes `data` and `logs` itself), and preflight checks them. To do it by hand: `sudo chown -R 7474:7474 $NEO4J_HOST_DIR/{data,logs,import,plugins}` (§14). |
+| **Neo4j restarts again and again: "neo4j/… is invalid"** | The password contains `/` (base64 output does). `NEO4J_AUTH=neo4j/<password>` cannot carry it. | Create a hex password (`openssl rand -hex 20`), update `.env` and create the container again. The installer refuses a Neo4j password that contains `/`, and any typed password of 8 characters or fewer. An **empty** answer depends on your case. On a **first install**, the script creates a strong hex password, never shows or logs it, and writes it to `shared-memory/.env` with mode 600. On an **overwrite** of an existing `.env`, it asks again, because Postgres and Neo4j already use the old password and a new one would lock you out of both. |
+| **Neo4j: "Invalid memory configuration — exceeds physical memory"** | The RAM of the host is below the shipped maximum heap plus page cache (2G + 2G). The figure of about 8 GB in the table above is the minimum for the whole stack, not this check. | Set the values for small hosts (`NEO4J_HEAP_INITIAL/MAX`, `NEO4J_PAGECACHE`) from `.env.example`. The RAM check of preflight tells you which level your host is on. |
+| **Neo4j does not start the first time, and there is no network** | `NEO4J_PLUGINS` downloads APOC and Graph Data Science when the container starts. The first start needs the internet, and each restart downloads again. | Give the host a route out for the first start, or put the plugin jar files in `plugins/` first. |
+| **401 Unauthorized** | `AGENT_TOKEN` is not in the skill `.env` of the agent, or you created it after the gateway started. The gateway reads the list of tokens at startup. A third case is a **new token for the same agent**: it replaces the registered one, so a client that still holds the old token fails on **every** request, reads included, until it reads the file again. | `doctor` tells you which side is wrong. Restart the gateway after you create tokens (`bootstrap_tokens.sh` says so). A client reads its token once at startup. After you create a new token, make it read again: start the memory **MCP server** again (restart the host, or turn that one server off and on where the host supports it, §19, §21), or restart a CLI agent that stays running. A CLI command that runs once reads the token at its next run. |
+| **"Gateway refused this request (HTTP 403): Read-only token…"** on save | The token is valid, but it has the role `read`. The gateway refuses the write and says why. | Use an identity that can write for that agent, or accept that this agent only searches. Older clients reported this as "coordinator unreachable". Upgrade the skill if you see that. |
+| **The first save is refused: `project_unknown`** | A new corpus has no registered projects. The gateway never registers a project only because a save names it. | Answer the refusal: confirm the spelling and send the save again with `new_project` (the skill asks you first, see `SKILL.md`). Expect this on every new install. It protects you from a typing error that becomes a project. |
+| **503 on save or search** | The embedder or the reranker is down or `unhealthy`, often because of a wrong model path. | Run `docker compose ps`, then `curl :8888/health` (§15, §17). A save stops instead of storing a record without a vector. |
+| **Search answers, but slowly, or without a rank** | On a 6-core CPU reranker, 20 documents of about 5.8K characters took about 106 s. Under load, the gateway returns results in vector order and leaves the scores empty. It does not invent scores. | Use `RERANK_MAX_DOC_CHARS` to limit the text. `/health` shows the estimated capacity that the client uses to decide how long to wait (§3 Resources, §17). |
+| **An upgrade runs `apply.py` and the migration record is empty** | An install older than v0.9.44 created the schema without a record of its migrations. | Run `apply.py --adopt` once. `init_db.sh` now adopts when it creates the database, so a new install never sees this. |
+| **Database failures with no error message (Fedora)** | The inotify limits are too low, or a mount has no `:z` label under SELinux. | §14, §15. |
+| *Bonus:* **the agent "does not know" earlier facts** | Nobody started the skill. | Start it, and ask the agent to search shared memory first. |
 
-> **Maintainers:** this chapter is the single source of setup truth. Any change that affects
-> setup must update Quick Start in the same change.
+> **Maintainers:** this chapter is the one source for setup. If a change affects setup, update the
+> Quick Start in the same change.
 
 ---
 
@@ -630,14 +632,16 @@ Neo4j plugins, and the reranker dial, which is tuning after the install is prove
 
 ## 4. The records: facts, decisions, retrospectives
 
-Three kinds of record, each with a distinct job.
+There are three kinds of record. Each has its own job.
 
-**A fact** is something observed, measured, researched, or discussed. Every fact cites its
-source — a file, a test, a URL, or the conversation itself — and the citation quietly sets its
-*evidential weight*: a claim backed by a test reads as tested, a claim from a chat reads as
-discussion, and later synthesis knows how hard each may push. A fact's opening line works as its
-title: one line saying *why this matters*, written for the reader who will meet it out of
-context.
+**A fact** is something that you observed, measured, researched or discussed. A fact names its
+source: a file, a test, a URL, or the conversation itself. The source sets the *weight of the
+evidence*. A claim that a test supports reads as tested, and a claim from a chat reads as
+discussion. Later synthesis then knows how much each claim can carry. The first line of a fact is
+its title: one line that says *why this matters*, for a reader who finds it without the context.
+
+The first time you name a new entity (here `ProxyQueue`), the gateway asks you to confirm it.
+After you confirm, you send the save again with `new_entities`.
 
 ```bash
 memory_bridge.py save \
@@ -645,14 +649,13 @@ memory_bridge.py save \
   '{"source":"claude","entities":["ProxyQueue"],"source_ref":"tests/test_proxy_race.py"}'
 ```
 
-**A decision** is the counterpart of the
-[Architecture Decision Record](https://adr.github.io/) — the record this framework exists to
-promote and preserve, made queryable across every tool. It carries the reasoning and the
-alternatives, and it is grounded in the supporting facts. The title states what was decided; the
-rationale holds the two things nothing else can — the *conditions* under which the decision
-should remain right, and the *rejections*: what was passed over and why. Alternatives are stored
-one by one, each with its reason. The confidence is a vote cast at decision time: a wager,
-honestly recorded, that the reasoning will survive contact with reality.
+**A decision** matches the [Architecture Decision Record](https://adr.github.io/), the record that
+this framework exists to keep and to make searchable in every tool. It holds the reasons and the
+alternatives, and it rests on the facts that support it. The title states what you decided. The
+rationale holds two things that nothing else can hold: the *conditions* under which the decision
+stays right, and the *rejections*, which are what you did not choose and why. You store each
+alternative separately, with its reason. The confidence is a vote at the time of the decision: an
+honest bet that the reasoning will survive contact with reality.
 
 ```bash
 memory_bridge.py save_decision \
@@ -664,13 +667,13 @@ memory_bridge.py save_decision \
   --grounded-in "42:based_on"
 ```
 
-**A retrospective** comes when the vote is in. The decision cast a vote of confidence; the
+**A retrospective** comes when the result of the vote is in. The decision made a bet. The
 retrospective asks the questions that settle it: was this a good idea? Does the state of the
-system — the live data — support it? And it is always grounded: the verdict must cite the facts
-that did the measuring, because a verdict that measured nothing has nothing to report. Its
-rating is an outcome state, not a grade: *validated*, *mixed*, *refined*, *pending*, or
-*reversed* — the world overruled it. A reversal is structural: the decision retires, and every
-synthesis that asserted its principle is re-examined.
+system, the live data, support it? A retrospective always rests on evidence: it must name the
+facts that did the measuring, because a verdict that measured nothing has nothing to report. Its
+rating is the state of the result, not a school grade: *validated*, *mixed*, *refined*, *pending*
+or *reversed*, which means that reality overruled the decision. A reversal changes the structure:
+the system retires the decision and examines again every synthesis that stated its principle.
 
 ```bash
 memory_bridge.py save_retrospective --pg-id 43 --rating validated \
@@ -680,21 +683,23 @@ memory_bridge.py save_retrospective --pg-id 43 --rating validated \
 
 ## 5. The space: axes chosen by people
 
-Part of *why* something matters is *where* it belongs, so every record is placed on named axes
-at capture time — and the axes are asserted by people, not extracted from prose. That is a
-deliberate stand: the space in which insights are captured is anchored by human-defined content,
-never by the hallucinations of generated text. A model may summarise; it does not get to decide
-what a record is about or where it lives.
+Part of *why* something matters is *where* it belongs. So every record gets a place on named axes
+when you capture it, and people set the axes. The system does not read them out of the text. We
+chose this on purpose: content that people define anchors the space where insights are captured,
+not the inventions of generated text. A model may summarise. It does not decide what a record is
+about or where it lives.
 
-The **project** says which body of work a record belongs to, checked against a registry so a
-typo cannot silently found a new project. The **domain** is a named section of that project —
-architecture, operations, whatever sections that project has registered; the same word under two
-projects means two different sections. **Entities** are the concepts a fact is about — named by
-the person doing the work, stamped with who chose each name, and the only way a concept enters
-the knowledge graph at all.
+- The **project** says which body of work a record belongs to. The gateway checks it against a
+  registry, so a typing error cannot create a new project without your approval.
+- The **domain** is a named section of that project (architecture, operations, or any section that
+  the project has registered). The same word in two projects means two different sections.
+- **Entities** are the concepts that a fact is about. The person who does the work names them, and
+  the record shows who chose each name. This is the only way that a concept enters the knowledge
+  graph.
 
-The axes organise memory — summaries are built per project section — and they collect at
-recall: a named place or time is a filter, not query text.
+The axes organise the memory: the system builds summaries for each section of a project. They
+also help you to recall records. When you name a place or a time, it is a filter, not text in the
+query.
 
 ```bash
 memory_bridge.py search "installation blockers" 5 --project shared-memory-monitor --since 2026-08-01
@@ -702,18 +707,18 @@ memory_bridge.py search "installation blockers" 5 --project shared-memory-monito
 
 ## 6. Proof: grounding and retrospectives
 
-Importance is not asserted here; it is proven.
+Here, you do not declare that something is important. The records prove it.
 
-A fact proves its importance by what comes to rest on it. Grounding is the citation graph of
-your own work: when a decision cites a fact as its basis, the fact matters — demonstrably, not
-rhetorically — and the link is typed by the role the evidence played: the basis built on, an
-option considered or rejected, a constraint accepted, a softer influence. A fact nothing ever
-grounds on may still be true; a fact three decisions rest on is load-bearing, and the graph
-shows it.
+A fact proves its importance by what rests on it. **Grounding** is the graph of citations in your
+own work. When a decision cites a fact as its basis, the fact matters, and you can show it. The
+link records the role of the evidence: the basis that the decision builds on, an option that you
+considered or rejected, a constraint that you accepted, or a weaker influence. A fact that no
+decision rests on can still be true. A fact that three decisions rest on carries weight, and the
+graph shows it.
 
-A retrospective proves — or refutes — a decision. The decision recorded a rationale and a vote
-of confidence; the retrospective returns with evidence and answers the wager. That is the whole
-why-to loop, and it is a query you should run before touching anything with history:
+A retrospective proves a decision, or proves it wrong. The decision recorded a rationale and a
+confidence vote. The retrospective comes back with evidence and answers the bet. That completes
+the why-to loop. Run this query before you touch anything that has a history:
 
 ```bash
 memory_bridge.py query why-to-check --title "queue"
@@ -722,22 +727,26 @@ memory_bridge.py query why-to-check --title "queue"
 
 ## 7. Fresh over stale: supersession
 
-Knowledge goes stale, and a memory that cannot retire its own stale content becomes a liability.
-The rule is **supersession — the promotion of fresh content over stale**. Nothing is deleted.
-A corrected fact names its successor; the old record is kept, flagged, and hidden from search —
-provenance preserved, authority withdrawn.
+Knowledge becomes old, and a memory that cannot retire its own old content becomes a risk. The
+rule is **supersession: new content replaces old content.** The system deletes nothing. A
+corrected fact names its successor. The system keeps the old record, marks it and hides it from
+search. The history stays, and the authority goes.
 
 ```bash
 memory_bridge.py save "The deadlock was driver-version-specific; fixed upstream in 2.4." \
   '{"source":"claude","entities":["ProxyQueue"]}' --supersedes 42
 ```
 
-The consequences propagate honestly. A summary or insight synthesised from a superseded source
-tells you so at the moment you read it, and you judge on the spot whether the correction matters
-for your question. The indexes are rebuilt as their facts change. Insights are reviewed against
-new evidence: a reversed decision retires every insight that asserted it, and the re-synthesis
-proceeds without the overturned claim. Old records are never edited into correctness — they are
-answered, by successors and retrospectives, and the answer is what propagates.
+The effects of a change spread in an honest way:
+
+- A summary or insight that used a superseded source tells you this when you read it. You decide
+  then whether the correction matters for your question.
+- The system rebuilds the indexes when their facts change.
+- The system reviews insights against new evidence. A reversed decision retires every insight that
+  stated it, and the new synthesis goes on without the claim that was overturned.
+
+Nobody edits an old record until it is correct. Successors and retrospectives answer it, and the
+answer is what spreads.
 
 ## 8. Dreaming: how records become knowledge
 
