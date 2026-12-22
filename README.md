@@ -3,61 +3,69 @@
 ## 1. The problem
 
 Coding agents already have good local memory. Markdown files, project notes and indexed
-documentation work well — as long as the knowledge stays inside that project.
+documentation work well, as long as the knowledge stays inside that project.
 
-However, when I opened the same agent in a different repository, it couldn't
-reuse one of its own architectural insights from the previous project — not because the model
-had forgotten, but because its memory was tied to the old workspace.
+But when I opened the same agent in a different repository, it could not use one of its own
+architectural insights from the previous project. The model had not forgotten it. Its memory
+was tied to the old workspace.
 
-That led me to build Shared Memory. Instead of sharing conversations, it shares Architectural
-Decision Records (ADRs) with provenance, allowing important engineering knowledge to outlive
-individual projects and become available across projects — and, as a consequence, across
-different agents and models.
+That problem led me to build Shared Memory. It does not share conversations. It shares
+Architectural Decision Records (ADRs) together with their provenance, so that important
+engineering knowledge lives longer than one project. That knowledge is then available in other
+projects, and also to other agents and other models.
 
-It's not a replacement for local agent memory. It's organizational memory — the ADR shelf of
+It does not replace the local memory of an agent. It is organizational memory: the ADR shelf of
 your engineering practice, with a lifecycle.
 
-Two things make that more than a shared notebook. The first is the **lifecycle**: knowledge
-that crosses projects also outlives its own correctness, so the memory must manage the life of
-what it holds — retiring stale content by promoting fresh, refreshing its indexes, re-examining
-its conclusions when the evidence turns. Without that, six months in you have three conflicting
-truths and no way to ask which one stands.
+Two things make it more than a shared notebook.
 
-The second is an honest division of labor with the language model. The ADR record-keeping needs
-no LLM at all: decisions, evidence, provenance and supersession are exact bookkeeping, and the
-system reproduces them deterministically. The model is employed only where it **earns its
-keep** — compressing a section's facts into an index card you can read for a fraction of the
-tokens, distilling clusters of tested decisions into the insight they demonstrate for a project
-domain, and rebuilding both when the lifecycle retires what they were made from. Turn the model
-off and you lose the synthesis; you never lose the record.
+The first is the **lifecycle**. Knowledge that crosses projects can also become wrong. The
+memory must therefore manage what it holds: it retires old content when new content replaces
+it, it refreshes its indexes, and it examines its conclusions again when the evidence changes.
+Without this, after six months you have three statements that disagree, and you cannot ask
+which one is true now.
+
+The second is an honest division of work with the language model. The ADR records need no LLM.
+Decisions, evidence, provenance and supersession are exact bookkeeping, and the system does
+them the same way each time. The system uses a model only where the model **earns its keep**:
+
+- to compress the facts of one section into an index card that costs a fraction of the tokens
+  to read;
+- to distil groups of tested decisions into the insight that they show for a project domain;
+- to rebuild both when the lifecycle retires their sources.
+
+If you turn the model off, you lose the synthesis. You never lose the record.
 
 ## 2. What you get
 
-One memory, shared by every tool on the machine, that preserves the ADRs and manages their
-life:
+You get one memory that all the tools on your machine share. It keeps your ADRs and manages
+their life:
 
-- **Decisions preserved the ADR way** — rationale, alternatives rejected, confidence, and the
-  evidence each decision rests on — queryable from any tool, in any session.
-- **A lifecycle for knowledge.** When something goes stale it is superseded: only fresh content
-  takes its place, the indexes are refreshed, and the distilled insights are re-examined against
-  new evidence — a reversed decision retires every conclusion built on it.
-- **Provenance throughout** — who decided, which AI assisted, on what evidence, under what
-  conditions, and whether it held. Agent identity is verified by the server, never claimed by
-  the client.
-- **Two front doors, one memory.** Coding agents come in through a portable skill — two files
-  and a token, installed into any agent on any machine. MCP hosts — LM Studio, or a coding agent
-  that speaks MCP — come in through a connector that is a first-class client of the same
-  gateway: same records, same provenance, same token model
-  ([§21](#21-the-mcp-install-any-mcp-host-one-connector)). The framework is the support behind both, and
-  it can run remotely: one gateway host carries the stores, the models and the dreaming, while
-  a project's state, vocabulary, reasoning and testing stay reachable by every session of every
-  tool, over a tunnel from anywhere.
+- **Decisions kept the ADR way.** Each decision keeps its rationale, the alternatives that you
+  rejected, your confidence, and the evidence that supports it. Any tool can query them in any
+  session.
+- **A lifecycle for knowledge.** When a record becomes wrong, you supersede it, and search no
+  longer returns it. The system refreshes the indexes and examines the distilled insights
+  against the new evidence. When you reverse a decision, the system retires the summaries and
+  insights that include it.
+- **Provenance for everything.** Each record states who decided, which AI helped, on what
+  evidence, under what conditions, and whether it was right. When you set up agent tokens, the
+  server verifies which agent writes. The client cannot claim another name.
+- **Two front doors, one memory.** Coding agents use a portable skill: a small folder of files
+  and a token, which you can install in any agent on any machine. MCP hosts (LM Studio, or a
+  coding agent that speaks MCP) use a connector. Both are full clients of the same gateway, with
+  the same records, the same provenance and the same token model
+  ([§21](#21-the-mcp-install-any-mcp-host-one-connector)). The framework supports both, and it
+  can run on a remote machine. One gateway host then holds the databases, the models and the
+  dreaming (the background work that turns records into knowledge). Every session of every
+  tool can reach the state, vocabulary, reasoning and test results of your projects, through a
+  tunnel from anywhere.
 
 ### One agent's answer
 
-The list above is our claim. Here is an account from the other side — a Codex test session,
-connected to a live deployment and asked what it had gained that the repository, the README and
-the changelog, all extensive, could not give it:
+The list above is what we claim. Here is the view from the other side. We connected a Codex
+test session to a live deployment. Then we asked it what it got that the repository, the README
+and the changelog could not give it, although all three are long:
 
 > Not raw technical capability — the repository could eventually disclose much of it. What I
 > gained was the decision-bearing, cross-cutting history that would be expensive or impossible
@@ -75,50 +83,59 @@ the changelog, all extensive, could not give it:
 
 ![The Codex session's answer, verbatim](assets/codex-session-answer.png)
 
-This document explains the concepts and how to run the system. The mechanism — the code — is
-documented where it lives, and [§24](#24-where-the-mechanism-lives) points the way. Everything between here
-and there is written for the person deciding whether and how to use it.
+This document explains the concepts and tells you how to run the system. The code explains the
+mechanism, and [§24](#24-where-the-mechanism-lives) tells you where to find it. Everything
+between here and there is for you, the person who decides whether to use it, and how.
 
 ## 3. Quick Start
 
-The rest of this README explains *why* each piece exists. This chapter is the *order to do
-things in* — a complete first-time setup that points to the chapter with the detail for each
-step, so nothing is repeated.
+The rest of this README explains *why* each part exists. This chapter gives the *order of
+work* for a first setup. Each step points to the chapter that has the detail, so nothing is
+repeated.
 
-**Is this for you?** If everything you need fits in one chat window with one assistant, you
-don't need this. However, if you have more than one project, or use more than one AI tool/agent,
-you may want a structured way to share, facts, decisions, insights, retrospectives the next time *any* of them is asked, 
-no matter the project. What where the alternatives we considered? On which facts was this decision overturned? 
-Moreover, a file becomes stale: is everything in here current? what is related to what? 
-This framework removes stale facts from the results:  what you get is what holds -- you know if it has withstood the test of use and time.
-If you feel this is for you, the setup below costs less than an hour, most of it unattended, handled by your agent. 
-It can then be backed up, moved to another machine, or shared accross a network -- framework exists on a linux server, or main workstation, 
-while you access it on your VPN from a laptop on the road! Or run everything from your laptop if it meets min specs!
+**Is this for you?** If one chat window with one assistant holds everything that you need, you
+do not need this. If you have more than one project, or you use more than one AI tool, you
+probably want a structured way to share facts, decisions, insights and retrospectives, so that
+*any* of your tools can use them the next time you ask, in any project. Which alternatives did
+we consider? Which facts overturned this decision? A file also becomes old: is everything in it
+still true, and what is it related to? This framework removes superseded facts from the search
+results. What you get is what still holds, and you can see whether it has passed the test of use
+and time.
 
-**What you are setting up:** a memory shared by every AI tool on your machine — CLI agents
-through the skill, MCP hosts (LM Studio, MCP-speaking coding agents) through the connector.
-Both are clients of equal standing. They talk only to one gateway on `127.0.0.1:8888`; the gateway
-owns Postgres (vectors + facts) and Neo4j (the graph), and runs the REM/NREM sleep cycle that
-turns saved facts into shared knowledge.
+If this sounds useful, the setup below takes less than an hour. Your agent does most of the work
+while you do something else. Afterwards you can back up the memory, move it to another machine,
+or share it on a network. For example, the framework can run on a Linux server or your main
+workstation, and you can reach it through your VPN from a laptop while you travel. Or you can
+run all of it on your laptop, if the laptop meets the minimum specifications.
 
-> **The fast path — hand it to an agent.** Open your coding agent (Claude Code, Codex CLI,
-> Antigravity CLI, Grok, opencode …) at the repo root and say: *"Read `OPERATE.md` and set up the
-> framework."* Phase 0 of [`OPERATE.md`](OPERATE.md) interviews you for the required choices — data
-> folders, model files, your reasoning-LLM address and port, if local, or the URL of your provider, if online LLM is used.
-> You decide which agents get tokens to use the framework— then the agent drives the same
-> steps 1–10 below for you: writing `.env` from the template, minting tokens,
-> running the postflight verification. One exception it will tell you about: if any of your
-> agents are REMOTE, the `--reveal` that prints their token is an operator step — run it
-> yourself in your own terminal, never through the agent doing the setup. The same file carries the day-2 runbooks, so "stop the framework" or
-> "upgrade the framework" work as agent requests too.
+**What you set up:** one memory that all the AI tools on your machine share. CLI agents use the
+skill. MCP hosts (LM Studio, and coding agents that speak MCP) use the connector. The two are
+clients with equal standing. Both talk only to one gateway on `127.0.0.1:8888`. The gateway owns
+Postgres (the facts and their vectors) and Neo4j (the graph). It also runs the REM/NREM sleep
+cycle, which turns saved facts into shared knowledge.
 
-**The manual path — the numbered steps below.** They're what the agent runs on your behalf:
-self-contained, idempotent, safe to re-run.
+> **The fast path: give the work to an agent.** Open your coding agent (Claude Code, Codex CLI,
+> Antigravity CLI, Grok, opencode …) at the root of the repository and say: *"Read `OPERATE.md`
+> and set up the framework."* Phase 0 of [`OPERATE.md`](OPERATE.md) asks you for the choices
+> that the setup needs: the data folders, the model files, and either the address and port of a
+> local reasoning LLM or the URL of your online provider. You decide which agents get tokens.
+> The agent then does steps 1–10 below for you: it writes `.env` from the template, creates the
+> tokens and runs the postflight check.
+>
+> There is one exception, and the agent tells you about it. If any of your agents is REMOTE, you
+> must run the `--reveal` command that prints its token. Run it yourself in your own terminal,
+> never through the setup agent.
+>
+> `OPERATE.md` also holds the procedures for daily operation, so you can ask your agent to "stop
+> the framework" or "upgrade the framework".
+
+**The manual path: the numbered steps below.** These are the steps that the agent runs for you.
+Each one is complete, and you can safely run it again.
 
 ### Two surfaces: usage vs. operations
 
-The framework has two distinct surfaces with separate lifecycles. Conflating them is the most
-common setup mistake.
+The framework has two separate surfaces, and each has its own lifecycle. The most common setup
+mistake is to confuse them.
 
 | | **Usage** (skill / client) | **Operations** (gateway / daemons) |
 |---|---|---|
@@ -128,16 +145,18 @@ common setup mistake.
 | Distributed by | `sync_skills.sh` (thin client only) | this repo, via `git` |
 | Upgraded by | re-sync the skill | `scripts/update_framework.sh` — one command, with a backup and a proof |
 
-**Installing the skill is not installing the framework.** The skill is a thin HTTP client; the
-daemons never run from a skill directory. Daemon and **schema** changes reach a hive through
-`git` on the gateway host — never through a skill download. The operations runbook lives in
-[`shared-memory/Documentation/server-setup.md`](shared-memory/Documentation/server-setup.md).
-Steps 1–4 and 6–8 below are operations (gateway host); steps 5 and 10 are usage (any agent);
-step 9 — the postflight verification — runs on the gateway host again, with any minted write-capable token.
+**When you install the skill, you do not install the framework.** The skill is a small HTTP
+client. The daemons never run from a skill folder. Changes to the daemons and to the **schema**
+arrive through `git` on the gateway host, never through a skill download. The runbook for
+operations is [`shared-memory/Documentation/server-setup.md`](shared-memory/Documentation/server-setup.md).
 
-**Version contract:** client and gateway are decoupled and may drift, so compatibility is
-enforced by an `api_version` exchanged on `GET /health`. Run `memory_bridge.py doctor` to check
-it; on skew it names which side to upgrade.
+In the steps below, steps 1–4 and 6–8 are operations (gateway host). Steps 5 and 10 are usage
+(any agent). Step 9, the postflight check, also runs on the gateway host, with any token that can
+write.
+
+**Version contract:** you can update the client and the gateway at different times. To keep
+them compatible, the two exchange an `api_version` in `GET /health`. To check it, run
+`memory_bridge.py doctor`. If the versions do not match, it tells you which side to upgrade.
 
 ### Resources & prerequisites
 
@@ -428,97 +447,106 @@ as your user.
 
 ### Steps
 
-A fresh gateway host goes from clone to running with five helper scripts in
-`shared-memory/scripts/` — `install_framework.sh`, `preflight.sh`, `init_db.sh`,
-`bootstrap_tokens.sh`, `postflight.sh`. Each is idempotent and safe to re-run.
+Five helper scripts in `shared-memory/scripts/` take a new gateway host from a clone to a
+running system: `install_framework.sh`, `preflight.sh`, `init_db.sh`, `bootstrap_tokens.sh` and
+`postflight.sh`. You can safely run each one again.
 
-1. **Get the code, set DB passwords and host paths, raise OS limits.** Clone the repo; run
-   `bash shared-memory/scripts/install_framework.sh` ([§15](#15-the-stack-docker-compose)) — it
-   prompts for paths and passwords and writes `shared-memory/.env`. Raise inotify limits and —
-   on Fedora/RHEL — keep the SELinux `:z` mounts ([§14](#14-os-prerequisites)).
+1. **Get the code, set the database passwords and paths, and raise the OS limits.** Clone the
+   repository. Run `bash shared-memory/scripts/install_framework.sh`
+   ([§15](#15-the-stack-docker-compose)). It asks for paths and passwords and writes
+   `shared-memory/.env`. Raise the inotify limits. On Fedora or RHEL, keep the SELinux `:z`
+   mounts ([§14](#14-os-prerequisites)).
 
-2. **Check prerequisites.** `bash shared-memory/scripts/preflight.sh` verifies Docker,
-   `docker compose` v2, `uv`, and a populated `.env`, and warns on low RAM/disk.
+2. **Check the prerequisites.** `bash shared-memory/scripts/preflight.sh` checks Docker,
+   `docker compose` v2, `uv` and a filled `.env`. It warns you if RAM or disk space is low.
 
-3. **Start the stack (databases + inference).** Put your BGE-M3 and reranker GGUF files in the
-   folder the compose mounts ([§15](#15-the-stack-docker-compose)), then
-   `docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env up -d` brings up
-   Postgres, Neo4j, the embedder (`:8070`) and the reranker (`:8071`);
-   `docker compose … ps` should show the two inference services `healthy` and both
-   stores `Up` (the stores carry no healthcheck — step 4's init is what proves them).
+3. **Start the stack (databases and inference).** Put your BGE-M3 and reranker GGUF files in the
+   folder that the compose file mounts ([§15](#15-the-stack-docker-compose)). Then run
+   `docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env up -d`.
+   This starts Postgres, Neo4j, the embedder (`:8070`) and the reranker (`:8071`).
+   `docker compose … ps` must show the two inference services as `healthy` and both databases as
+   `Up`. The databases have no health check; step 4 proves that they work.
 
-4. **Initialise both databases — one command.** `bash shared-memory/scripts/init_db.sh` applies
-   the Postgres schema and the Neo4j constraints, running the clients inside the containers.
-   Idempotent. *(Manual commands and the upgrade path: [§16](#16-databases-initialise-verify-upgrade).)*
+4. **Initialise both databases with one command.** `bash shared-memory/scripts/init_db.sh`
+   applies the Postgres schema and the Neo4j constraints. It runs the database clients inside the
+   containers. You can safely run it again. For the manual commands and the upgrade path, see
+   [§16](#16-databases-initialise-verify-upgrade).
 
-   > **Embedding consistency guarantee:** every vector in this system — saved by any agent,
-   > re-embedded by the daemons — must come from the same model through the same gateway
-   > (`:8888`). Cosine distances between vectors from different models are meaningless. The
-   > default schema uses BGE-M3 at 1024 dimensions; the dimension does not matter — consistency
-   > does.
+   > **Keep one embedding model.** Every vector in the system must come from the same model,
+   > through the same gateway (`:8888`). This applies to vectors that any agent saves and to
+   > vectors that the daemons create again. A distance between vectors from two different models
+   > has no meaning. The default schema uses BGE-M3 with 1024 dimensions.
 
-5. **Install the skill into your agent.** The skill is a thin client — copy every file
-   `shared-memory-skill/shared-memory/MANIFEST.txt` lists (the authority on what ships;
-   currently `MANIFEST.txt`, `SKILL.md`, `CONSTITUTION_SNIPPET.md`, `.env.example`,
-   `scripts/memory_bridge.py`, `scripts/update_skill.sh`, `Documentation/schema.md`) into the
-   agent's skills directory ([§19](#19-tokens-and-agents); remote clients →
-   [§20](#20-remote-clients)). Shortcut: tell your agent — *"clone this repo and install the
-   shared-memory skill per README §19."*
+5. **Install the skill in your agent.** The skill is a small client. Copy every file that
+   `shared-memory-skill/shared-memory/MANIFEST.txt` lists into the skills folder of the agent.
+   That file is the authority on what ships. Now it lists `MANIFEST.txt`, `SKILL.md`,
+   `USAGE.md`, `CONSTITUTION_SNIPPET.md`, `.env.example`, `scripts/memory_bridge.py`,
+   `scripts/update_skill.sh` and `Documentation/schema.md`. See
+   [§19](#19-tokens-and-agents), and for remote clients [§20](#20-remote-clients). A shortcut is
+   to tell your agent: *"clone this repo and install the shared-memory skill per README §19."*
 
-6. **Generate agent tokens.** `bash shared-memory/scripts/bootstrap_tokens.sh` mints one token
-   per agent, appends `AGENT_TOKENS` (digest form) to the gateway `.env`, and writes each LOCAL
-   agent's token straight into the skill `.env` you installed in step 5 (mode 600) — nothing is
-   printed here to save. A REMOTE agent's token needs `--reveal <name>` on this same invocation
-   (a later, separate run is a full rotation) — **and `--reveal` is yours to run, in your own
-   terminal, never through an agent: a token that passes through an agent's transcript is
-   stored forever** ([§19](#19-tokens-and-agents)). One distinct token per
-   agent — never shared.
+6. **Create the agent tokens.** `bash shared-memory/scripts/bootstrap_tokens.sh` creates one
+   token for each agent. It adds `AGENT_TOKENS` (as digests) to the gateway `.env`. It writes the
+   token of each LOCAL agent directly into the skill `.env` from step 5, with mode 600. It prints
+   no token for you to save.
 
-   **Two things the mint can report instead of success, and their recoveries** (`OPERATE.md`
-   Phase 6/8 has the full detail): **`REFUSED`** — the named agent's skill directory does not
-   exist yet on this machine (nothing to fix here; Phase 8 mints it right after installing
-   that agent's package, or create the directory yourself and re-run with
-   `--add <name> --install-path <dir>`). **`UNDELIVERABLE`** — a remote agent was minted with
-   no local skill install found and `--reveal` was not passed on that same invocation; recover
-   with `bash shared-memory/scripts/bootstrap_tokens.sh --remint <name> --reveal <name>` **on one
-   invocation, run by you in your own terminal, never through an agent** (`--reveal` prints a live
-   token).
+   A REMOTE agent needs `--reveal <name>` in this same command, because a later run replaces all
+   tokens. **Run `--reveal` yourself, in your own terminal, never through an agent. A token that
+   goes into the transcript of an agent stays there for good**
+   ([§19](#19-tokens-and-agents)). Give each agent its own token. Do not share tokens.
 
-7. **Start the reasoning LLM** on `:5000` — LM Studio or any OpenAI-compatible server — and
-   declare it in `LLM_BACKENDS_JSON` (step 1's installer offers `ops/install_llm_backends.sh` for
-   exactly this); an undeclared backend serves nothing
-   ([§17](#17-inference-the-encoders-and-the-reasoning-llm)).
+   The command can report two problems instead of success. `OPERATE.md` Phase 6 and Phase 8 give
+   the full detail.
+
+   - **`REFUSED`**: the skill folder of the named agent does not exist on this machine yet. You
+     do not need to fix anything now. Phase 8 creates the token after it installs that agent's
+     package. You can also create the folder yourself and run the command again with
+     `--add <name> --install-path <dir>`.
+   - **`UNDELIVERABLE`**: the command created a token for a remote agent, found no local skill
+     install, and you did not give `--reveal`. To recover, run
+     `bash shared-memory/scripts/bootstrap_tokens.sh --remint <name> --reveal <name>` in **one**
+     command, yourself, in your own terminal, never through an agent. `--reveal` prints a live
+     token.
+
+7. **Start the reasoning LLM** on port `:5000`, with LM Studio or another OpenAI-compatible
+   server. Declare it in `LLM_BACKENDS_JSON`; the installer in step 1 offers
+   `ops/install_llm_backends.sh` for this. The system sends no work to a backend that you did not
+   declare ([§17](#17-inference-the-encoders-and-the-reasoning-llm)).
 
 8. **Start the gateway.**
    `uv run --no-project --with-requirements requirements-gateway.lock python shared-memory/scripts/hive_mind_proxy.py 8888`
-   — this also launches the REM and NREM daemons ([§18](#18-the-gateway)). Verify:
-   `curl http://localhost:8888/health` should report `"status":"ok"` before you save anything — once
-   tokens exist (step 6) the anonymous reply carries only `status`, `version` and `api_version`; the
-   fuller report needs a token, which step 9's postflight uses. For a gateway that survives logout and
-   reboot, install it as a service instead:
-   `bash shared-memory/ops/install_service.sh` — substitutes this host's own resolved `uv` path into
-   the shipped `systemd --user` unit in [`shared-memory/ops/`](shared-memory/ops/); the unit's own
-   `ExecStart=/usr/bin/uv` is a PLACEHOLDER (a `203/EXEC` crash-loop, measured, if started as shipped)
-   and only this script fixes it.
+   This also starts the REM and NREM daemons ([§18](#18-the-gateway)). Before you save anything,
+   check that `curl http://localhost:8888/health` reports `"status":"ok"`. After step 6, a reply
+   to a request without a token contains only `status`, `version` and `api_version`. The full
+   report needs a token, and the postflight check in step 9 uses one.
 
-9. **Verify the install.** Back on the gateway host:
-   export `AGENT_TOKEN` by reading it out of a write-capable agent's skill `.env` from step 6 (the
-   `AGENT_ENV` + `sed` idiom at the top of `postflight.md` — never a pasted export), then
-   `bash shared-memory/scripts/postflight.sh` — exits 0 when assertions **A1–A5, A8 and A9** pass. A8 is skipped, not failed, when no reasoning backend is healthy. The run proves the stack end to
-   end, from health payload shapes to a canary save traced into both stores, a completion
-   through the reasoning backend when one is up, and a baseline JSON of this hardware's save/search
-   timings for later comparison. The contract it checks
-   is [`shared-memory/Documentation/postflight.md`](shared-memory/Documentation/postflight.md);
-   re-run it after every upgrade.
+   To keep the gateway running after you log out or restart the machine, install it as a service
+   with `bash shared-memory/ops/install_service.sh`. The `systemd --user` unit in
+   [`shared-memory/ops/`](shared-memory/ops/) contains a placeholder, `ExecStart=/usr/bin/uv`. If
+   you start the unit as shipped, it fails again and again with `203/EXEC`. The script puts the
+   path of `uv` on your host into the unit.
 
-10. **Use it.** Activate the skill — `/shared-memory` (Claude Code, Grok), `$shared-memory`
-    (Codex), `/activate shared-memory` (Antigravity) — and tell the agent to **recall context
-    before a task and store decisions after**. Smoke test:
+9. **Check the install.** On the gateway host, set `AGENT_TOKEN` from the skill `.env` of an
+   agent that can write. Use the `AGENT_ENV` and `sed` commands at the top of `postflight.md`, and
+   never paste the token. Then run `bash shared-memory/scripts/postflight.sh`.
+
+   The script exits with 0 when checks **A1–A5 and A9** pass. It checks the health reply, the
+   schema, a test save that it follows into both databases, search, and the capacity of the
+   encoders. It also records the save and search times of your hardware for later comparison. A8
+   reports the result of the last request that the daemons sent to the reasoning LLM. A8 can warn,
+   but it does not fail the run.
+
+   [`shared-memory/Documentation/postflight.md`](shared-memory/Documentation/postflight.md)
+   describes each check. Run the script again after every upgrade.
+
+10. **Use it.** Start the skill with `/shared-memory` (Claude Code, Grok), `$shared-memory`
+    (Codex) or `/activate shared-memory` (Antigravity). Tell the agent to **recall context before
+    a task and store decisions after it**. As a quick test, run
     `memory_bridge.py search "test" 3`.
 
-> **Day-2 — back it up.** Schedule `ops/backup.sh` (quiesced, captures **both** stores) via cron
-> or the shipped `systemd --user` timer. Rebuilding a host? Bring the databases up empty, then
-> `ops/restore.sh`. Full detail: [§22](#22-backups-and-restore).
+> **Daily operation: make backups.** Schedule `ops/backup.sh` with cron or with the shipped
+> `systemd --user` timer. It pauses writes and saves **both** databases. To rebuild a host, start
+> empty databases and then run `ops/restore.sh`. See [§22](#22-backups-and-restore).
 
 ### Troubleshooting — problems you might run into
 
