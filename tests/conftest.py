@@ -38,6 +38,12 @@ os.environ["SECURE_ENV_FILE"] = ""
 # A live socket on this host turns a ConnectError into the socket message, and
 # test_s6_cli_read_timeout then fails. Empty means do not auto-detect.
 os.environ["COORDINATOR_UDS"] = ""
+# No run may send a real token to a real gateway. An empty VECTOR_SKILL_ENV means the
+# MCP client's own .env, so it names the null device; an empty COORDINATOR_URL would be
+# used as the base URL, so both exported values are removed instead.
+os.environ["VECTOR_SKILL_ENV"] = os.devnull
+os.environ.pop("AGENT_TOKEN", None)
+os.environ.pop("COORDINATOR_URL", None)
 
 
 # A live gateway listens on 8888 and the product code swallows connection errors, so a
