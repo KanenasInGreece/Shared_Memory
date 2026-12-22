@@ -30,8 +30,9 @@ EXIT_OK = 0
 EXIT_STOP = 1
 
 class UnitQuery:
-    """status is one of: 'no_systemctl' (proceed normally), 'ok' (owned_keys
-    is authoritative), 'query_failed' (ALL writes must decline)."""
+    """status is one of: 'no_systemctl' (proceed normally), 'not_found' (no such
+    user unit), 'ok' (owned_keys is authoritative), 'query_failed' (ALL writes
+    must decline)."""
 
     def __init__(self, status: str, owned_keys: "set[str]" = frozenset(),
                  environment: "dict[str, str]" = None, error: str = None,
@@ -228,7 +229,7 @@ def query_gateway_unit(gateway_unit: str) -> UnitQuery:
     try:
         proc = subprocess.run(
             [systemctl, "--user", "show", gateway_unit, "-p", "Environment",
-             "-p", "EnvironmentFiles", "-p", "Id"],
+             "-p", "EnvironmentFiles", "-p", "Id", "-p", "LoadState"],
             capture_output=True, text=True, timeout=10,
         )
     except Exception as exc:
@@ -236,6 +237,9 @@ def query_gateway_unit(gateway_unit: str) -> UnitQuery:
     if proc.returncode != 0:
         return UnitQuery("query_failed",
                           error=f"systemctl show exited {proc.returncode}")
+    # `show` answers for any name, so only LoadState says there is no such unit.
+    if any(line.strip() == "LoadState=not-found" for line in proc.stdout.splitlines()):
+        return UnitQuery("not_found")
     try:
         environment = _parse_systemctl_environment(proc.stdout)
     except _EnvironmentParseError as exc:
@@ -485,10 +489,10 @@ class _EnvFileDecodeError(Exception):
         self.path = path
 
 
-def _gateway_env(unit_query: UnitQuery) -> dict:
+def _gateway_env(unit_query: UnitQuery, notes: "list[str] | None" = None) -> dict:
     """What the gateway will read. The operator shell is not part of it.
 
-    build_faithful_env already put the unit's non-secret Environment= first, including SECURE_ENV_FILE, so the unit's file wins. The file then fills keys the unit did not set, matching load_split_env's setdefault. Nothing here is printed.
+    build_faithful_env already put the unit's non-secret Environment= first, including SECURE_ENV_FILE, so the unit's file wins. The file then fills keys the unit did not set, matching load_split_env's setdefault. Nothing here is printed; notes, when given, collects the file's repeated-key warnings.
     """
     merged = build_faithful_env(unit_query)
     if "SECURE_ENV_FILE" in merged:
@@ -499,6 +503,8 @@ def _gateway_env(unit_query: UnitQuery) -> dict:
         pairs = secure_env.read_env_file(path)
     except UnicodeDecodeError:
         raise _EnvFileDecodeError(str(path)) from None
+    if notes is not None:
+        notes.extend(secure_env.repeated_key_notes(path))
     for key, value in pairs.items():
         merged.setdefault(key, value)
     return merged
@@ -562,11 +568,14 @@ def do_apply(gateway_unit: str) -> int:
         # The required file could not be read. Say that, and do not call the empty picture usable.
         print(unit_query.error)
         return EXIT_STOP
+    notes: "list[str]" = []
     try:
-        merged = _gateway_env(unit_query)
+        merged = _gateway_env(unit_query, notes)
     except _EnvFileDecodeError as exc:
         print(f"{exc.path} is not UTF-8. Refusing.")
         return EXIT_STOP
+    for note in notes:
+        print(note)
     errors = secure_env.llm_declaration_errors(merged)
     if errors or _legacy_only(merged):
         print(_report_errors(errors, merged))
@@ -583,8 +592,10 @@ def main(argv: "list[str] | None" = None) -> int:
     ap.add_argument("--capture-preimage", metavar="OUT_JSON")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--preimage", metavar="IN_JSON")
-    ap.add_argument("--gateway-unit", default=os.environ.get("GATEWAY_UNIT") or DEFAULT_GATEWAY_UNIT)
+    ap.add_argument("--gateway-unit")
     args = ap.parse_args(argv)
+    # An empty flag means the flag was not given.
+    args.gateway_unit = args.gateway_unit or os.environ.get("GATEWAY_UNIT") or DEFAULT_GATEWAY_UNIT
     if args.capture_preimage:
         return do_capture(args.capture_preimage, args.gateway_unit)
     if args.apply or args.preimage:

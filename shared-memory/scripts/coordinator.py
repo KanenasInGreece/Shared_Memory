@@ -138,7 +138,7 @@ def _short(value: Any, cap: int = 200) -> str:
 
 
 # FRAMEWORK_VERSION is the build string and may drift.
-FRAMEWORK_VERSION = "1.2.19"
+FRAMEWORK_VERSION = "1.2.20"
 # API_VERSION is the wire contract; bump only when shape, auth, routes, or a monitor
 # contract change breaks older clients. v6: entries carry text, text_is, full_record.
 API_VERSION = 7
@@ -12495,7 +12495,8 @@ class MemoryCoordinator:
         """
         async with self._acquire() as conn:
             record_types = await conn.fetch(
-                "SELECT COALESCE(metadata->>'type','(untagged)') AS key,"
+                # A record saved without a type is a fact.
+                "SELECT COALESCE(metadata->>'type','fact') AS key,"
                 " count(*)::int AS count FROM technical_docs GROUP BY 1 ORDER BY count DESC"
             )
             agents = await conn.fetch(

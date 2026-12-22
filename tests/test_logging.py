@@ -5,7 +5,7 @@ import os
 import importlib.util
 import sys
 from datetime import datetime, timedelta
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, AsyncMock
 
 # ── module loaders ────────────────────────────────────────────────────────────
 
@@ -34,6 +34,9 @@ def load_consolidation_loop():
     return mod
 
 memory_bridge = load_memory_bridge()
+# The /health probe is cached per process. Start as "probed, nothing published" so no test
+# sends it, and a token with it, to a live gateway.
+memory_bridge._CAPABILITY_CACHE = {}
 consolidation_loop = load_consolidation_loop()
 
 MOCK_EMBEDDING = [0.1] * 1024
@@ -137,6 +140,14 @@ class TestAppendLog:
 
 # ── save_artifact logging integration ────────────────────────────────────────
 
+@pytest.fixture
+def no_skew_probe(monkeypatch):
+    """A failed POST makes the client GET /health for version skew; answer it here."""
+    monkeypatch.setattr(memory_bridge, "check_gateway_compat",
+                        AsyncMock(return_value={"compat": "ok"}))
+
+
+@pytest.mark.usefixtures("no_skew_probe")
 @pytest.mark.asyncio
 async def test_save_logs_gateway_down(tmp_path, monkeypatch):
     monkeypatch.setenv("MEMORY_LOG_LEVEL", "2")
@@ -191,6 +202,7 @@ async def test_save_logs_success_at_level_3(tmp_path, monkeypatch):
     events = [json.loads(l)["event"] for l in lines]
     assert "save_success" in events
 
+@pytest.mark.usefixtures("no_skew_probe")
 @pytest.mark.asyncio
 async def test_save_no_log_at_level_0(tmp_path, monkeypatch):
     monkeypatch.setenv("MEMORY_LOG_LEVEL", "0")
@@ -199,6 +211,7 @@ async def test_save_no_log_at_level_0(tmp_path, monkeypatch):
         await memory_bridge.save_artifact("content", '{"source":"test"}')
     assert not (tmp_path / "memory_bridge.log").exists()
 
+@pytest.mark.usefixtures("no_skew_probe")
 @pytest.mark.asyncio
 async def test_save_gateway_down_not_logged_at_level_1(tmp_path, monkeypatch):
     # coordinator_down is min_level=2, should not appear at level 1

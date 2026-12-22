@@ -172,6 +172,28 @@ def test_query_gateway_unit_ok_reports_owned_managed_keys(monkeypatch, tmp_path)
     assert q.owned_keys == {"LLM_BACKENDS_JSON"}
 
 
+def test_query_gateway_unit_not_found_stops_before_files_and_busctl(monkeypatch, tmp_path):
+    """`show` answers for any name, with an Id, so only LoadState=not-found says there is no unit."""
+    monkeypatch.setattr(m.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls = []
+
+    class _Proc:
+        returncode = 0
+        stdout = (f"Id=project-a.service\nLoadState=not-found\nEnvironment=\n"
+                  f"EnvironmentFiles={tmp_path / 'nope.env'} (ignore_errors=no)\n")
+        stderr = ""
+
+    def _run(argv, **kwargs):
+        calls.append(argv)
+        return _Proc()
+
+    monkeypatch.setattr(m.subprocess, "run", _run)
+    q = m.query_gateway_unit("project-a.service")
+    assert q.status == "not_found"
+    assert q.unit_id is None
+    assert len(calls) == 1 and "LoadState" in calls[0]
+
+
 def test_query_gateway_unit_nonzero_exit_is_query_failed(monkeypatch):
     monkeypatch.setattr(m.shutil, "which", lambda name: "/usr/bin/systemctl")
 
@@ -329,6 +351,35 @@ def test_apply_unit_secure_env_file_beats_the_process_file(monkeypatch, tmp_path
     )
     assert m.do_apply("hive-mind-gateway.service") == m.EXIT_STOP
     assert "field n_ctx" in capsys.readouterr().out
+
+
+def test_apply_notes_a_repeated_key_without_values_or_unknown_names(monkeypatch, tmp_path, capsys):
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text(
+        "PG_PASSWORD=marker-one\nexport pg_password=marker-two\n"
+        "Zq9Fragment=marker-three\nzq9fragment=marker-four\n")
+    monkeypatch.setenv("SECURE_ENV_FILE", str(env_file))
+    monkeypatch.delenv("LLM_BACKENDS_JSON", raising=False)
+    _force_no_unit(monkeypatch)
+    assert m.do_apply("hive-mind-gateway.service") == m.EXIT_OK
+    out = capsys.readouterr().out
+    assert "LLM_BACKENDS_JSON is usable. Nothing was written." in out
+    assert "NOTE: PG_PASSWORD is set more than once in " in out
+    assert "NOTE: the key on lines 3, 4 is set more than once in " in out
+    assert "marker-" not in out
+    assert "zq9fragment" not in out.lower()
+
+
+def test_apply_over_an_ordinary_env_file_prints_no_note(monkeypatch, tmp_path, capsys):
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text("PG_PASSWORD=marker-one\n")
+    monkeypatch.setenv("SECURE_ENV_FILE", str(env_file))
+    monkeypatch.delenv("LLM_BACKENDS_JSON", raising=False)
+    _force_no_unit(monkeypatch)
+    assert m.do_apply("hive-mind-gateway.service") == m.EXIT_OK
+    out = capsys.readouterr().out
+    assert "LLM_BACKENDS_JSON is usable. Nothing was written." in out
+    assert "set more than once" not in out
 
 
 def test_apply_good_shell_json_does_not_hide_a_bad_file(monkeypatch, tmp_path, capsys):

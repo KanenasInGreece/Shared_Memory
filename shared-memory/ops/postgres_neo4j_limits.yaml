@@ -4,8 +4,8 @@ name: shared-memory
 services:
 #---------- STORAGE LAYER ---------
   neo4j:
-    # Pinned exact, same 5.26 LTS; Cypher and the store format do not change. 5.26.34 fixes CVE-2026-8484 (jansi removed) and CVE-2026-118259 (google-cloud-storage). Never float back to `neo4j:5-community`.
-    image: neo4j:5.26.34-community
+    # Pinned exact, same 5.26 LTS; Cypher and the store format do not change. 5.26.34 fixes CVE-2026-8484 (jansi removed) and CVE-2026-118259 (google-cloud-storage); 5.26.35 fixes CVE-2026-119078 (commons-codec). Never float back to `neo4j:5-community`.
+    image: neo4j:5.26.35-community
     container_name: neo4j-memory
     # Loopback by default. A bare "7474:7474" publishes the corpus on every interface behind only its password. Widen DB_BIND only for a gateway on another host you trust.
     ports:

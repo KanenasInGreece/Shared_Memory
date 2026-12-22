@@ -740,7 +740,7 @@ _PG_PLAN = {
     "fetch": [
         ("FROM neo4j_outbox GROUP BY status", [
             _FakeRow(status="applied", n=4), _FakeRow(status="pending", n=1)]),
-        ("metadata->>'type','(untagged)'", [
+        ("metadata->>'type','fact'", [
             _FakeRow(key="fact", count=900), _FakeRow(key="decision", count=200)]),
         ("agent_id AS key", [_FakeRow(key="claude", count=500)]),
         ("metadata->>'source','(none)'", [_FakeRow(key="claude", count=500)]),
@@ -881,6 +881,24 @@ def test_every_telemetry_value_has_the_documented_type(gateway):
         if spec and not tc.type_matches(value, spec):
             wrong.append((path, tc._json_type(value), spec["types"]))
     assert not wrong, f"/memory/telemetry type mismatches: {wrong}"
+
+
+def test_the_record_type_breakdown_counts_a_missing_type_as_fact(gateway):
+    """A record saved without a type is a fact, so the SQL must merge it with the typed facts."""
+    c = _stub_telemetry_coordinator(gateway)
+    conn = c._acquire.return_value.__aenter__.return_value
+    real_fetch = conn.fetch
+    seen = []
+
+    async def _fetch(sql, *args):
+        seen.append(sql)
+        return await real_fetch(sql, *args)
+
+    conn.fetch = _fetch
+    asyncio.run(c._metadata_breakdown())
+    [by_type] = [sql for sql in seen if "metadata->>'type'" in sql]
+    assert "COALESCE(metadata->>'type','fact')" in by_type
+    assert "(untagged)" not in by_type
 
 
 def test_outbox_failed_is_present_even_when_it_is_zero(gateway):

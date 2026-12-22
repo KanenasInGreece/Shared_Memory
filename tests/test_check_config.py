@@ -863,10 +863,29 @@ def test_unit_environment_file_bad_json_is_not_would_boot(tmp_path):
     assert "field n_ctx" in proc.stdout
 
 
+_LOADED_SHOW = (
+    "LoadState=loaded\nId=hive-mind-gateway.service\nEnvironment=\nEnvironmentFiles=\n"
+)
+# As real systemd answers for a unit that does not exist: it still prints the Id.
+_NOT_FOUND_SHOW = (
+    "LoadState=not-found\nId=sm-test-nonexistent-gateway.service\n"
+    "Environment=\nEnvironmentFiles=\n"
+)
+_NO_UNIT_LINE = (
+    "no user unit sm-test-nonexistent-gateway.service: judged from this shell, then the env file"
+)
+
+
+def _unit_path(tmp_path, show):
+    bindir = _show_stub_empty_bus(tmp_path / "unit", show)
+    return str(bindir) + os.pathsep + os.environ.get("PATH", "")
+
+
 def test_good_shell_does_not_hide_a_bad_env_file(tmp_path):
     bad = tmp_path / "bad.env"
     bad.write_text('LLM_BACKENDS_JSON=[{"url":"http://a:5000","max_output_tokens":1}]\n')
     proc = _run(env_overrides={
+        "PATH": _unit_path(tmp_path, _LOADED_SHOW),
         "SECURE_ENV_FILE": str(bad),
         "LLM_BACKENDS_JSON": '[{"url":"http://a:5000","n_ctx":8192,"max_output_tokens":2048}]',
     }, tmp_path=tmp_path)
@@ -874,12 +893,28 @@ def test_good_shell_does_not_hide_a_bad_env_file(tmp_path):
     assert proc.returncode == 1, text
     assert "would boot" not in proc.stdout
     assert "field n_ctx" in proc.stdout
+    assert "no user unit" not in proc.stdout
+
+
+def test_no_unit_good_shell_beats_a_bad_env_file(tmp_path):
+    bad = tmp_path / "bad.env"
+    bad.write_text('LLM_BACKENDS_JSON=[{"url":"http://a:5000","max_output_tokens":1}]\n')
+    proc = _run(env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(bad),
+        "LLM_BACKENDS_JSON": _GOOD_BACKEND,
+    }, tmp_path=tmp_path)
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    assert "would boot" in proc.stdout
+    assert _NO_UNIT_LINE in proc.stdout
 
 
 def test_bad_shell_does_not_stop_a_good_env_file(tmp_path):
     good = tmp_path / "good.env"
     good.write_text('LLM_BACKENDS_JSON=[{"url":"http://a:5000","n_ctx":8192,"max_output_tokens":2048}]\n')
     proc = _run(env_overrides={
+        "PATH": _unit_path(tmp_path, _LOADED_SHOW),
         "SECURE_ENV_FILE": str(good),
         "LLM_BACKENDS_JSON": '[{"url":"http://a:5000"}]',
     }, tmp_path=tmp_path)
@@ -887,6 +922,178 @@ def test_bad_shell_does_not_stop_a_good_env_file(tmp_path):
     assert proc.returncode == 0, text
     assert "would boot" in proc.stdout
     assert "WOULD REFUSE" not in proc.stdout
+
+
+def test_no_unit_bad_shell_beats_a_good_env_file(tmp_path):
+    """The same key in the shell and the file: the gateway takes the shell's."""
+    good = tmp_path / "good.env"
+    good.write_text(f"LLM_BACKENDS_JSON={_GOOD_BACKEND}\n")
+    proc = _run(env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(good),
+        "LLM_BACKENDS_JSON": '[{"url":"http://a:5000"}]',
+    }, tmp_path=tmp_path)
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 1, text
+    assert "WOULD REFUSE TO START" in proc.stdout
+    assert "field n_ctx" in proc.stdout
+
+
+def test_no_unit_refuses_a_bad_json_that_is_only_in_the_shell(tmp_path):
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text("EMBEDDER_URL=http://127.0.0.1:9\n")
+    proc = _run(env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(env_file),
+        "LLM_BACKENDS_JSON": '[{"url":"http://a:5000"}]',
+    }, tmp_path=tmp_path)
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 1, text
+    assert "WOULD REFUSE TO START" in proc.stdout
+
+
+def test_no_unit_exported_empty_json_wins_over_the_file(tmp_path):
+    bad = tmp_path / "bad.env"
+    bad.write_text('LLM_BACKENDS_JSON=[{"url":"http://a:5000"}]\n')
+    proc = _run(env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(bad),
+        "LLM_BACKENDS_JSON": "",
+    }, tmp_path=tmp_path)
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    assert "would boot" in proc.stdout
+    assert "field n_ctx" not in proc.stdout
+
+
+@pytest.mark.parametrize("mode", [["--phase-a-only"], []])
+@pytest.mark.parametrize("shell, file_registry, code", [
+    ({"AGENT_TOKENS": "project-a:sha256:" + "a" * 64}, "rem_daemon:sha256:" + "b" * 64, 0),
+    ({"AGENT_TOKENS": "rem_daemon:sha256:" + "a" * 64}, "project-a:sha256:" + "b" * 64, 1),
+    ({"AGENT_TOKENS_FILE": ""}, "rem_daemon:sha256:" + "b" * 64, 1),
+])
+def test_no_unit_token_precedence_matches_the_gateway(tmp_path, mode, shell, file_registry, code):
+    """An exported AGENT_TOKENS beats the file's AGENT_TOKENS_FILE; an exported empty pointer falls back to it."""
+    registry = tmp_path / "registry"
+    registry.write_text(file_registry + "\n")
+    registry.chmod(0o600)
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text(f"AGENT_TOKENS_FILE={registry}\n")
+    proc = _run(mode, env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(env_file),
+        **shell,
+    }, tmp_path=tmp_path, env_unset=("LLM_BACKENDS_JSON",))
+    assert proc.returncode == code, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("mode", [["--phase-a-only"], []])
+@pytest.mark.parametrize("exported, file_registry, code", [
+    ("project-a:sha256:" + "a" * 64, "rem_daemon:sha256:" + "b" * 64, 0),
+    ("rem_daemon:sha256:" + "a" * 64, "project-a:sha256:" + "b" * 64, 1),
+])
+def test_no_unit_lowercase_exported_registry_beats_the_file_pointer(tmp_path, mode, exported, file_registry, code):
+    registry = tmp_path / "registry"
+    registry.write_text(file_registry + "\n")
+    registry.chmod(0o600)
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text(f"AGENT_TOKENS_FILE={registry}\n")
+    proc = _run(mode, env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(env_file),
+        "agent_tokens": exported,
+    }, tmp_path=tmp_path, env_unset=("LLM_BACKENDS_JSON",))
+    assert proc.returncode == code, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("mode", [["--phase-a-only"], []])
+def test_secure_env_file_is_not_read_as_a_secret_pointer(tmp_path, mode):
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text("EMBEDDER_URL=http://127.0.0.1:9\nRERANKER_URL=http://127.0.0.1:9\n")
+    proc = _run(mode, env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(env_file),
+    }, tmp_path=tmp_path, env_unset=("LLM_BACKENDS_JSON",))
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    assert not any(line.split()[:1] == ["SECURE_ENV"] for line in proc.stdout.splitlines())
+    assert "printf" not in text
+
+
+_REPEATS = (
+    "PG_PASSWORD=marker-one\nexport pg_password=marker-two\n"
+    "Zq9Fragment=marker-three\nzq9fragment=marker-four\n"
+)
+
+
+@pytest.mark.parametrize("mode", [["--phase-a-only"], []])
+def test_a_repeated_key_is_noted_without_values_or_unknown_names(tmp_path, mode):
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text(_REPEATS)
+    proc = _run(mode, env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(env_file),
+    }, tmp_path=tmp_path, env_unset=("PG_PASSWORD", "LLM_BACKENDS_JSON"))
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    tail = (f"is set more than once in {env_file}; the gateway does not treat repeated lines "
+            "consistently — keep one line.")
+    assert ("Effective configuration:" if mode else "none — the gateway would boot") in proc.stdout
+    assert f"NOTE: PG_PASSWORD {tail}" in proc.stdout
+    assert f"NOTE: the key on lines 3, 4 {tail}" in proc.stdout
+    assert "marker-" not in text
+    assert "zq9fragment" not in text.lower()
+
+
+@pytest.mark.parametrize("mode", [["--phase-a-only"], []])
+def test_a_file_without_repeats_has_no_note(tmp_path, mode):
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text("PG_PASSWORD=marker-one\n")
+    proc = _run(mode, env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(env_file),
+    }, tmp_path=tmp_path, env_unset=("PG_PASSWORD", "LLM_BACKENDS_JSON"))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert ("Effective configuration:" if mode else "none — the gateway would boot") in proc.stdout
+    assert "set more than once" not in proc.stdout
+
+
+def test_loaded_unit_still_hides_a_shell_only_bad_json(tmp_path):
+    proc = _run(env_overrides={
+        "PATH": _unit_path(tmp_path, _LOADED_SHOW),
+        "SECURE_ENV_FILE": "",
+        "LLM_BACKENDS_JSON": '[{"url":"http://a:5000"}]',
+    }, tmp_path=tmp_path)
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    assert "would boot" in proc.stdout
+
+
+def test_a_failed_unit_query_keeps_the_file_over_the_shell(tmp_path):
+    bad = tmp_path / "bad.env"
+    bad.write_text('LLM_BACKENDS_JSON=[{"url":"http://a:5000"}]\n')
+    bindir = _stub_systemctl(tmp_path, "exit 1\n")
+    proc = _run(env_overrides={
+        "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
+        "SECURE_ENV_FILE": str(bad),
+        "LLM_BACKENDS_JSON": _GOOD_BACKEND,
+    }, tmp_path=tmp_path)
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 1, text
+    assert "field n_ctx" in proc.stdout
+    assert "no user unit" not in proc.stdout
+
+
+def test_no_unit_clean_configuration_would_boot(tmp_path):
+    proc = _run(env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": "",
+        "LLM_BACKENDS_JSON": _GOOD_BACKEND,
+    }, tmp_path=tmp_path)
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    assert "would boot" in proc.stdout
+    assert _NO_UNIT_LINE in proc.stdout
 
 
 _GOOD_BACKEND = '[{"url":"http://127.0.0.1:9","n_ctx":8192,"max_output_tokens":2048}]'
@@ -1035,10 +1242,27 @@ def test_empty_file_keys_are_counted_and_the_shell_is_restored(monkeypatch, tmp_
     monkeypatch.setenv("LLM_BACKENDS_JSON", _GOOD_BACKEND)
     monkeypatch.setenv("SECURE_ENV_FILE", str(env_file))
     monkeypatch.delenv("AGENT_TOKENS", raising=False)
+    monkeypatch.setenv("PATH", _unit_path(tmp_path, _LOADED_SHOW))
     lines, code = check_config.phase_b_render()
     text = "\n".join(lines)
     assert code == 0, text
     assert "2 latent case(s) present on this install." in text
+    assert os.environ["EMBEDDER_URL"] == "http://keep.example:9"
+    assert os.environ["LLM_BACKENDS_JSON"] == _GOOD_BACKEND
+
+
+def test_no_unit_shell_values_beat_empty_file_keys(monkeypatch, tmp_path):
+    env_file = tmp_path / "empty.env"
+    env_file.write_text("LLM_BACKENDS_JSON=\nEMBEDDER_URL=\n")
+    monkeypatch.setenv("EMBEDDER_URL", "http://keep.example:9")
+    monkeypatch.setenv("LLM_BACKENDS_JSON", _GOOD_BACKEND)
+    monkeypatch.setenv("SECURE_ENV_FILE", str(env_file))
+    monkeypatch.delenv("AGENT_TOKENS", raising=False)
+    monkeypatch.setenv("PATH", _unit_path(tmp_path, _NOT_FOUND_SHOW))
+    lines, code = check_config.phase_b_render()
+    text = "\n".join(lines)
+    assert code == 0, text
+    assert "0 latent case(s) present on this install." in text
     assert os.environ["EMBEDDER_URL"] == "http://keep.example:9"
     assert os.environ["LLM_BACKENDS_JSON"] == _GOOD_BACKEND
 
@@ -1150,7 +1374,7 @@ def _logging_child_stub(tmp_path, show_text):
         "if os.path.basename(sys.argv[0]) == 'busctl':\n"
         "    sys.stdout.write('{\"type\":\"a(ss)\",\"data\":[]}\\n')\n"
         "    raise SystemExit(0)\n"
-        "if 'LoadState' in sys.argv:\n"
+        "if 'RestartPreventExitStatus' in sys.argv:\n"
         "    sys.stdout.write('LoadState=loaded\\nRestartPreventExitStatus=78\\n')\n"
         "    raise SystemExit(0)\n"
         "with open(os.environ['SM_CHILD_SHOW'], encoding='utf-8') as fh:\n"
@@ -1196,7 +1420,7 @@ def test_unsuffixed_token_env_is_not_in_the_child_environment(tmp_path):
     sources.append((
         "dotenv",
         env_file.parent / "dotenv-stub",
-        "Environment=\nEnvironmentFiles=\nId=hive-mind-gateway.service\n",
+        _LOADED_SHOW,
         {"SECURE_ENV_FILE": str(env_file)},
     ))
 
@@ -1209,7 +1433,7 @@ def test_unsuffixed_token_env_is_not_in_the_child_environment(tmp_path):
             "ACME_HANDLE": _ACME_MARKER,
             "WIDGET_FILE": "/tmp/widget-not-read",
             "WIDGET": _WIDGET_MARKER,
-        }) + "EnvironmentFiles=\nId=hive-mind-gateway.service\n",
+        }) + "EnvironmentFiles=\nLoadState=loaded\nId=hive-mind-gateway.service\n",
         {"SECURE_ENV_FILE": ""},
     ))
 
@@ -1218,7 +1442,8 @@ def test_unsuffixed_token_env_is_not_in_the_child_environment(tmp_path):
     sources.append((
         "environment-file",
         unit_env.parent / "file-stub",
-        f"Environment=\nEnvironmentFiles={unit_env} (ignore_errors=no)\nId=hive-mind-gateway.service\n",
+        f"Environment=\nEnvironmentFiles={unit_env} (ignore_errors=no)\n"
+        "LoadState=loaded\nId=hive-mind-gateway.service\n",
         {"SECURE_ENV_FILE": ""},
     ))
 
@@ -1241,6 +1466,30 @@ def test_unsuffixed_token_env_is_not_in_the_child_environment(tmp_path):
             assert _ACME_MARKER not in text
             assert _WIDGET_MARKER not in text
             assert "Traceback" not in proc.stderr
+
+
+@pytest.mark.parametrize("mode", [["--phase-a-only"], []])
+def test_no_unit_file_token_env_is_not_in_the_child_environment(tmp_path, mode):
+    """The shell's JSON wins, and the file's token_env (no secret suffix) still stays out of systemctl."""
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text(
+        f"LLM_BACKENDS_JSON={_ACME_JSON}\nACME_HANDLE={_ACME_MARKER}\nSM_PROBE_AFTER_LOAD=yes\n")
+    bindir, log_path = _logging_child_stub(tmp_path / "stub", _NOT_FOUND_SHOW)
+    proc = _run(mode, env_overrides={
+        "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
+        "SM_CHILD_ENV_LOG": str(log_path),
+        "SM_CHILD_SHOW": str(tmp_path / "stub" / "show.txt"),
+        "SECURE_ENV_FILE": str(env_file),
+        "LLM_BACKENDS_JSON": _GOOD_BACKEND,
+    }, tmp_path=tmp_path, env_unset=("ACME_HANDLE", "AGENT_TOKENS", "SM_PROBE_AFTER_LOAD"))
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    logged = log_path.read_text(encoding="utf-8")
+    assert "cmd=systemctl" in logged
+    # A file-only setting in the log shows a child ran after load_split_env, where an unmarked token would be.
+    assert "SM_PROBE_AFTER_LOAD=yes" in logged
+    assert _ACME_MARKER not in logged
+    assert _ACME_MARKER not in text
 
 
 def mode_label(mode):

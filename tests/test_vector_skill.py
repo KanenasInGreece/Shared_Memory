@@ -18,12 +18,22 @@ def load_vector_skill():
     return module
 
 vector_skill = load_vector_skill()
+# The /health probe is cached per process. Start as "probed, nothing published" so no test
+# sends it, and a token with it, to a live gateway.
+vector_skill._CAPABILITY_CACHE = {}
 
 # Mock data
 MOCK_EMBEDDING = [0.1] * 1024
 MOCK_PG_ID = 42
 MOCK_CONTENT = "MCP test content"
 MOCK_QUERY = "MCP test query"
+
+@pytest.fixture
+def no_skew_probe(monkeypatch):
+    """A failed POST makes the client GET /health for version skew; answer it here."""
+    monkeypatch.setattr(vector_skill, "check_gateway_compat",
+                        AsyncMock(return_value={"compat": "ok"}))
+
 
 @pytest.mark.asyncio
 async def test_thin_client_owns_no_database_handles():
@@ -1182,6 +1192,7 @@ print("T5_OK")
 
 # ── A slow gateway is not a down gateway, on the write tools too ─────────────
 
+@pytest.mark.usefixtures("no_skew_probe")
 @pytest.mark.asyncio
 async def test_write_tool_timeout_says_slow_not_unreachable():
     """The write tools inlined their own 'unreachable' string, so a timed-out
@@ -1203,6 +1214,7 @@ async def test_write_tool_timeout_says_slow_not_unreachable():
         assert "unreachable" not in result.lower(), result
 
 
+@pytest.mark.usefixtures("no_skew_probe")
 @pytest.mark.asyncio
 async def test_write_tool_connect_error_still_says_unreachable():
     """The other half of the split: a refused connection is still a down gateway."""

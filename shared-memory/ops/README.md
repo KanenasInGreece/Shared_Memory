@@ -437,6 +437,12 @@ without ever booting it. Two phases:
   `systemctl` query fails; without `busctl`, credential-directive ids are not
   seen, but a secret `Environment=` value still produces the note.
 
+**Which values are judged.** It asks `systemctl --user` for the gateway unit (`GATEWAY_UNIT`, default `hive-mind-gateway.service`).
+
+- **Loaded unit:** the unit's environment and the env file. Backend settings that exist only in your shell are ignored.
+- **No such user unit, or no `systemctl`:** your shell first, then the env file, as a gateway started from that shell reads them. A missing unit is named in the output. A system-scope unit is not queried, so on such a host the check judges your shell and the env file, not the unit (a known limit).
+- **The unit query fails:** the env file is judged over your shell, because a unit may exist.
+
 ```bash
 # Phase A only — plain python3, no third-party packages needed at all:
 python3 shared-memory/scripts/check_config.py --phase-a-only
@@ -450,9 +456,9 @@ uv run --with aiohttp --with asyncpg --with httpx --with neo4j \
 
 | Code | Meaning |
 |---|---|
-| `0` | Config readable AND none of the gateway's startup refusals in `run_startup_guards()` would fire. |
-| `1` | Readable, but the gateway WILL refuse to start: a startup refusal fires, or Phase A found a FATAL `LLM_BACKENDS_JSON` declaration. A malformed `LLM_BACKENDS_JSON` is exit 1, not 2. A default run reaches this verdict only when Phase B imports; an import failure is exit 2. |
-| `2` | Could not read/render at all — an unreadable-but-PRESENT `.env`, a Phase-B import crash (a bad encoder URL, a missing daemon dependency), a unit file that is not UTF-8, or `hive_mind_proxy` no longer exposing `run_startup_guards`. An ABSENT `.env` is NOT exit 2. |
+| `0` | Full run: config readable, none of the refusals in `run_startup_guards()` would fire, and the two advisory lock keys differ. With `--phase-a-only`: config readable and no FATAL declaration was found. The other startup refusals and the lock keys are not checked. |
+| `1` | Readable, but the gateway WILL refuse to start. Full run: a startup refusal fires, or the two advisory lock keys are equal. With `--phase-a-only`: a FATAL declaration (`LLM_BACKENDS_JSON`, or a reserved daemon name in `AGENT_TOKENS`). A malformed `LLM_BACKENDS_JSON` is exit 1, not 2. A full run reaches this verdict only when Phase B imports; an import failure is exit 2. |
+| `2` | Could not read/render at all — an unreadable-but-PRESENT `.env`, a Phase-B import crash (a bad encoder URL, a missing daemon dependency), a unit file that is not UTF-8, `hive_mind_proxy` no longer exposing `run_startup_guards`, or `coordinator` no longer exposing `require_distinct_advisory_lock_keys`. An ABSENT `.env` is NOT exit 2. |
 
 A defined declaration that is unusable (bad JSON, a non-list, a missing or invalid `n_ctx` or `max_output_tokens`, or any other FATAL class) makes the gateway exit 78. This check reports the same class as exit 1, with `--phase-a-only` as well. There is no fallback pool. An absent key or `[]` is not FATAL: the gateway stays up and `llm_pool` is degraded with reason `no_backend_declared`.
 

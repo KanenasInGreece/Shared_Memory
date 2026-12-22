@@ -49,6 +49,9 @@ memory_bridge = _load(
     "shared-memory", "scripts", "memory_bridge.py",
 )
 vector_skill = _load("vector_skill_signals", "mcp", "vector-skill.py")
+# The /health probe is cached per process. Start as "probed, nothing published" so no test
+# sends it, and a token with it, to a live gateway.
+memory_bridge._CAPABILITY_CACHE, vector_skill._CAPABILITY_CACHE = {}, {}
 
 CLIENTS = [
     pytest.param(memory_bridge, id="cli"),
