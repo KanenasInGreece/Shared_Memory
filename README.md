@@ -160,79 +160,94 @@ them compatible, the two exchange an `api_version` in `GET /health`. To check it
 
 ### Resources & prerequisites
 
-The tables in this chapter were measured on a machine we ran. Rows marked untested, and the
-list under *To be tested*, are not measurements. The numbers are minimums for the **deployment alone** — databases, gateway, daemons,
-encoders, with headroom. The agents that *use* the memory, and a desktop if the box has one, are
-not in them: budget those separately. Two front doors share the deployment — the CLI skill and
-the MCP connector ([§21](#21-the-mcp-install-any-mcp-host-one-connector)) — and both are thin
-HTTP clients, so a client costs the host nothing beyond a Python process.
+We measured the tables in this chapter on machines that we ran. Rows marked untested, and the
+list under *To be tested*, are not measurements. The numbers are the minimum for the
+**deployment alone**: databases, gateway, daemons and encoders, with some headroom. They do not
+include the agents that *use* the memory, or a desktop on the same machine. Budget for those
+separately. The two front doors, the CLI skill and the MCP connector
+([§21](#21-the-mcp-install-any-mcp-host-one-connector)), are both small HTTP clients. A client
+costs the host nothing more than a Python process.
 
 #### Minimums, by setup
 
-| Setup | Where the pieces run | Least we ran it on — with the shipped defaults |
+| Setup | Where the parts run | Least we ran it on, with the shipped defaults |
 |---|---|---|
-| **CPU only** | both encoders on CPU · reasoning LLM online, or none | 6–8 threads · **16 GB RAM** (the reranker settles at ~8 GiB RSS and the embedder at ~5–6 GiB at full 8192-token geometry; ~16–17 GB with the stores and gateway) · 30 GB disk |
-| **Small GPU (~4 GB)** | embedder on the card (**~0.7 GB VRAM**), reranker on CPU · LLM online. This split is a tested working install (d9400). Both encoders on a 4 GB card at full 8192 did not hold | 6 cores · **16 GB RAM — stretched**: 13.5–13.9 GB in use on a 15 GB box, swap engaged · ≥2 GB VRAM · 30 GB disk |
-| **External LLM** | either encoder layout above · reasoning LLM at an online provider (`LLM_BACKENDS_JSON`, one entry) | adds nothing to the host: an overnight of dreaming measured ~18,000 tokens, under a cent. With no LLM configured nothing dies — saves, search and the graph keep working; summaries and insights queue until a backend appears |
-| **All external** *(partially tested)* | embedder served by another host on the LAN · LLM online · **reranker still local on CPU** | 6 vCPU · **14 GB RAM** · no GPU · 30 GB disk — holds with ~2 GB headroom. Only the embedder has been served remotely: the LAN host we used (LM Studio) exposes no rerank endpoint, so a fully external encoder pair is **untested** |
+| **CPU only** | Both encoders on the CPU. Reasoning LLM online, or none | 6–8 threads · **16 GB RAM** (the reranker settles at ~8 GiB RSS and the embedder at ~5–6 GiB with the full 8192-token window; ~16–17 GB with the databases and gateway) · 30 GB disk |
+| **Small GPU (~4 GB)** | Embedder on the card (**~0.7 GB VRAM**), reranker on the CPU, LLM online. This split is a tested, working install (d9400). Both encoders on a 4 GB card with the full 8192 window did not hold | 6 cores · **16 GB RAM, which is tight**: 13.5–13.9 GB in use on a 15 GB machine, with swap in use · ≥2 GB VRAM · 30 GB disk |
+| **External LLM** | Either encoder layout above. Reasoning LLM at an online provider (`LLM_BACKENDS_JSON`, one entry) | Adds nothing to the host. One night of dreaming used about 18,000 tokens, which cost less than a cent. If you configure no LLM, nothing fails: saves, search and the graph still work, and summaries and insights wait until a backend appears |
+| **All external** *(partly tested)* | Embedder on another host in the local network, LLM online, **reranker still local on the CPU** | 6 vCPU · **14 GB RAM** · no GPU · 30 GB disk. It holds with about 2 GB of headroom. We served only the embedder remotely: the host that we used (LM Studio) has no rerank endpoint, so a fully external pair of encoders is **untested** |
 
-**The hard floor under all four: ~8 GB RAM.** Neo4j checks its configured memory against
-physical RAM at startup; the shipped 2 GB heap + 2 GB pagecache refuse to boot under ~4 GB, and
-the CPU stack's working set lands near 6 GB. Measured, not projected: a VM rebooted at 8 GB
-passed the full install verification with the defaults untouched — 5.0 GB
-peak during the save burst, search stretching from ~7 to ~12 s under the tighter caches. What
-8 GB does *not* buy is sustained search: an overnight run — bulk ingest, the full dreaming cycle
-through to an insight, then a query barrage — grew the reranker's cache past what the box could
-give; the kernel killed it, Docker restarted it, and every search kept answering from vector
-order — unranked, with the Tier-3 summaries dropping out of the results. That degraded mode is
-the real price. For search-heavy use give it the 16 GB, a GPU for the encoders, or cap the
-reranker's cache (`RERANK_MAX_DOC_CHARS`, [§17](#17-inference-the-encoders-and-the-reasoning-llm)).
+**All four setups need at least about 8 GB of RAM.** At startup, Neo4j compares its configured
+memory with the physical RAM. With the shipped 2 GB heap and 2 GB page cache it refuses to start
+below about 4 GB, and the working set of the CPU setup is about 6 GB. We measured this: a virtual
+machine restarted with 8 GB passed the full install check with the default settings. Memory use
+peaked at 5.0 GB while saves ran, and the smaller caches made search slower, about 7 to 12
+seconds.
 
-**Main workstation configuration 3 — local reasoning model, tested.** A local reasoning LLM beside the encoders:
-**16 GB RAM and one 12 GB card ran the whole thing.** This is not the layout in use. A fully offloaded model's host-side
-footprint measured a fifth of a gigabyte; VRAM is dominated by model and context — our 14B at Q4
-with a 64K context measured 11.2 GB by itself, so on one 12 GB card trim the context or run a
-7–8B and fit the encoders beside it. With two cards the split states itself: the model takes the
-big one, the encoders the small one. Local content never leaves the machine unless a backend you
-marked `private_ok` exists to receive it. *Example minimum: 8+ threads · 16 GB RAM · 8–12 GB
-VRAM · 40 GB disk.* More RAM (32 GB) is comfort for a box that also runs agents and a desktop.
+8 GB does *not* give you search under heavy load. In one overnight run we loaded data in bulk,
+ran the full dreaming cycle up to an insight, and then sent many queries. The cache of the
+reranker grew larger than the machine could hold. The kernel stopped the reranker, Docker started
+it again, and every search still returned results in vector order. Those results were not
+reranked, and the Tier-3 summaries dropped out of them. That is the real cost of this mode. If
+you search a lot, give the machine 16 GB, or use a GPU for the encoders, or limit the text that
+the reranker reads (`RERANK_MAX_DOC_CHARS`,
+[§17](#17-inference-the-encoders-and-the-reasoning-llm)).
+
+**Main workstation configuration 3: a local reasoning model (tested).** We ran everything,
+including a local reasoning LLM beside the encoders, with **16 GB RAM and one 12 GB card**. We do
+not use this layout now. A model that runs fully on the card uses about a fifth of a gigabyte of
+host memory. The model and its context set the VRAM use: our 14B model at Q4 with a 64K context
+used 11.2 GB by itself. On one 12 GB card, reduce the context or run a 7–8B model, and put the
+encoders beside it. With two cards the split is clear: the model takes the large card and the
+encoders take the small one.
+
+Every backend that you declare can receive the content of your records. To keep that content on
+your machine, declare only local backends.
+
+*Example minimum: 8+ threads · 16 GB RAM · 8–12 GB VRAM · 40 GB disk.* 32 GB of RAM is more
+comfortable if the machine also runs agents and a desktop.
 
 #### Serving the encoders with vLLM instead of llama.cpp
 
-The shipped default serves both encoders with `llama-server`. The CPU-only row and the d9400
-encoder times were measured on that. vLLM serves the same two models on any accelerator it supports; the only framework-side
-piece is a small path shim for the reranker, described here because anyone serving the reranker
-with vLLM needs it, whatever the card.
+By default, `llama-server` serves both encoders. We measured the CPU-only row and the encoder
+times on d9400 with it. vLLM serves the same two models on any accelerator that it supports. The
+framework needs only one small extra part for this: a path shim for the reranker. You need it
+for any card if you serve the reranker with vLLM.
 
-**The embedder needs nothing.** vLLM already serves `/v1/embeddings` at the path the gateway
-expects, so `EMBEDDER_URL` points straight at it.
+**The embedder needs nothing.** vLLM already serves `/v1/embeddings`, which is the path that the
+gateway expects. Point `EMBEDDER_URL` at it.
 
-**The reranker needs a path translation.** The gateway posts to `/v1/reranking`; vLLM serves
-`/v1/rerank`. Everything else already lines up — a body without `model` is accepted,
-`results[].index` is the submitted position, `relevance_score` is the field the coordinator reads,
-`top_n` is honoured — so `shared-memory/scripts/rerank_shim.py` rewrites the path and nothing else,
-and refuses any path it was not built to map. Four env settings (`SHIM_VLLM_URL`, `SHIM_HOST`,
-`SHIM_PORT`, `SHIM_TIMEOUT_S`). Run it, point `RERANKER_URL` at it, restart the gateway. It binds
-loopback on purpose: no encoder in this stack carries authentication, and a wider bind would publish
-an unauthenticated reranking endpoint on every interface of the host.
+**The reranker needs a path translation.** The gateway sends requests to `/v1/reranking`, but
+vLLM serves `/v1/rerank`. Everything else already matches: vLLM accepts a request without
+`model`, `results[].index` is the position that you sent, the coordinator reads
+`relevance_score`, and vLLM obeys `top_n`. So `shared-memory/scripts/rerank_shim.py` changes the
+path and nothing else. It refuses any path that it cannot map. It has four settings
+(`SHIM_VLLM_URL`, `SHIM_HOST`, `SHIM_PORT`, `SHIM_TIMEOUT_S`). Run it, point `RERANKER_URL` at
+it, and restart the gateway.
 
-Two things hold whatever the hardware. **A vLLM process serves one model**, so an encoder pair needs
-two of them. And vLLM wants **Hugging Face weights, not GGUF** — `BAAI/bge-m3` (4.3 GB) and
-`BAAI/bge-reranker-v2-m3` (2.2 GB), the same models as the defaults in a different format and
-precision. Start both with `--runner pooling` (these are encoders, not generative models) and
-`--max-model-len 8192` (required: equal to `EMBED_MAX_CONTEXT_TOKENS`; without it vLLM defaults to an
-undersized context window and postflight A9 will gate).
+The shim listens on the loopback address on purpose. No encoder in this stack asks for a
+password, so a wider address would expose an open reranking service on every network of the host.
 
-⚠ **Moving the *embedder* to a different engine mixes vector populations.** An embedding population
-is fixed by the weights *and* their precision *and* the engine *and* the device: change any one and
-the vectors move by roughly a thousandth in cosine. Measured against a CPU F16 reference on the same
-`bge-m3` weights, vLLM FP16 sat at 0.99995 on the longest inputs while llama.cpp's Vulkan path sat at
-0.9990 with F16 weights and 0.9986 with the Q8 GGUF — so the engine swap is not "drift away from the
-truth"; the llama.cpp population is the one further from it. What matters operationally is that
-records written after the switch sit slightly apart from records written before it (old-versus-new
-cosine 0.9984 at the longest inputs, five position swaps in 760 pairs over real records, top-5
-unchanged), and only a full re-embed puts that back — on the new engine, that re-embed is a fidelity
-upgrade. Moving **only the reranker** has no such cost: a reranker stores nothing.
+Two rules apply on any hardware. **One vLLM process serves one model**, so a pair of encoders
+needs two processes. vLLM also needs **Hugging Face weights, not GGUF**: `BAAI/bge-m3` (4.3 GB)
+and `BAAI/bge-reranker-v2-m3` (2.2 GB). These are the default models in another format and
+precision. Start both with `--runner pooling`, because they are encoders and do not generate
+text. Also set `--max-model-len 8192`, equal to `EMBED_MAX_CONTEXT_TOKENS`. Without it, vLLM
+uses a context window that is too small, and postflight check A9 fails.
+
+⚠ **If you move the *embedder* to another engine, you mix two sets of vectors.** The vectors
+depend on the weights, their precision, the engine *and* the device. Change any one, and each
+vector moves by about one thousandth in cosine similarity. We compared the same `bge-m3` weights
+with a CPU F16 reference. vLLM FP16 scored 0.99995 on the longest inputs. The Vulkan path of
+llama.cpp scored 0.9990 with F16 weights and 0.9986 with the Q8 GGUF. So the change of engine
+does not move you away from the correct values: the llama.cpp set is further from them.
+
+The practical effect is that records written after the change are slightly apart from older
+records. The cosine similarity between old and new vectors was 0.9984 on the longest inputs. In
+760 pairs over real records, five positions changed and the top 5 did not change. Only a full
+re-embed of all records removes this difference, and on the new engine it also makes the vectors
+more accurate. Moving **only the reranker** has no such cost, because the reranker stores
+nothing.
 
 #### A measured example of that — Intel Arc B580
 
