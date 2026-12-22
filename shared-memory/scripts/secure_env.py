@@ -381,14 +381,14 @@ def backend_credential_reason(token_env: str) -> "str | None":
 _UNPARSED = object()
 
 
-def read_env_file(env_path: "Path | None") -> "dict[str, str]":
-    """Pairs from one env file. Does not write os.environ or the secret store.
+def env_file_lines(env_path: "Path | None") -> "list[tuple[str, str]]":
+    """Every (key, value) line of one env file, in order. A missing path is an empty list.
 
-    Last line wins. export and a balanced quote pair are stripped the same way as load_split_env. A missing path is an empty map.
+    export and a balanced quote pair are stripped the same way as load_split_env.
     """
     if env_path is None or not env_path.is_file():
-        return {}
-    out: dict[str, str] = {}
+        return []
+    pairs: list[tuple[str, str]] = []
     for line in env_path.read_text().splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -397,8 +397,55 @@ def read_env_file(env_path: "Path | None") -> "dict[str, str]":
         key = _strip_export_prefix(key).strip()
         if not key:
             continue
-        out[key] = _strip_balanced_quotes(val.strip())
+        pairs.append((key, _strip_balanced_quotes(val.strip())))
+    return pairs
+
+
+def _resolve_env_file(pairs: "list[tuple[str, str]]") -> "dict[str, tuple[str, str, int]]":
+    """name -> (value, "first" or "last" line used, line count), as load_split_env resolves a file.
+
+    A config key keeps its spelling and its first line. A secret is one canonical name and
+    takes its last line. A secret's *_FILE pointer is read from the first upper-case line,
+    or from the last line of any spelling when that one is empty or absent.
+    """
+    global _llm_backends_json_parse_failed
+    last = {_normalize_key(key): val for key, val in pairs}
+    flag = _llm_backends_json_parse_failed
+    named = _token_env_names(last.get("LLM_BACKENDS_JSON", "")) - KNOWN_CONFIG_NAMES
+    _llm_backends_json_parse_failed = flag
+
+    def _secret(name: str) -> bool:
+        return is_secret_key(name) or _normalize_key(name) in named
+
+    out: dict[str, tuple[str, str, int]] = {}
+    for key, val in pairs:
+        if _secret(key):
+            name = _normalize_key(key)
+            out[name] = (val, "last", out.get(name, ("", "", 0))[2] + 1)
+        else:
+            kept = out.get(key, (val, "first", 0))
+            out[key] = (kept[0], "first", kept[2] + 1)
+    for name, val in last.items():
+        if name.endswith("_FILE") and _secret(name[: -len("_FILE")]):
+            first, _, count = out.get(name, ("", "first", 0))
+            if not first:
+                out[name] = (val, "last", count)
     return out
+
+
+def read_env_file(env_path: "Path | None") -> "dict[str, str]":
+    """The values load_split_env would use from one env file. Does not write os.environ or the secret store.
+
+    A repeated config key gives its first line and a repeated secret its last. A secret is
+    returned under its canonical upper-case name. A missing path is an empty map.
+    """
+    return {name: item[0] for name, item in _resolve_env_file(env_file_lines(env_path)).items()}
+
+
+def env_file_repeats(env_path: "Path | None") -> "list[tuple[str, str]]":
+    """(name, "first" or "last") for each key written more than once. Never a value."""
+    resolved = _resolve_env_file(env_file_lines(env_path))
+    return [(name, which) for name, (_, which, count) in resolved.items() if count > 1]
 
 
 def path_for_secure_env_file(override: "str | None") -> "Path | None":
@@ -937,10 +984,11 @@ def load_split_env() -> None:
     each secret-classified <K>_FILE pointer and $CREDENTIALS_DIRECTORY entry, so a
     headless deployment with no plaintext .env can resolve any secret-classified key.
 
-    File keys collapse to canonical form once, here, the last definition winning, after a
-    leading `export ` is stripped. Otherwise a variant spelling of LLM_BACKENDS_JSON reads
-    as absent, bypassing its malformed-JSON refusal, and case variants of one secret
-    compete by set order instead of file order.
+    A leading `export ` is stripped. A config key is setdefault'ed line by line under its own
+    spelling, so its first line wins. For secrets and for token_env classification, file
+    keys collapse to canonical form once, the last definition winning. Otherwise a variant
+    spelling of LLM_BACKENDS_JSON escapes classification and its malformed-JSON refusal,
+    and case variants of one secret compete by set order instead of file order.
     """
     env_path = _select_env_file()
 
@@ -965,7 +1013,7 @@ def load_split_env() -> None:
                 )
             raw_pairs.append((key, unquoted_val))
 
-    # One spelling per key, last line wins. Otherwise two casings race a set's iteration order.
+    # For secrets and classification only: one spelling per key, last line wins. Otherwise two casings race a set's iteration order.
     file_values: dict[str, str] = {}
     for key, val in raw_pairs:
         file_values[_normalize_key(key)] = val

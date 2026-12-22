@@ -247,6 +247,11 @@ def _phase_a_render_body(lines: list) -> "tuple[list[str], bool]":
         else:
             lines.append(f"shared-memory/.env: {env_path}")
         secure_env.load_split_env()
+        for name, which in secure_env.env_file_repeats(env_path):
+            # A line with no real key can parse as one, so only a variable name is printed.
+            shown = name if secure_env.token_env_is_variable_name(name) else "<not a variable name>"
+            lines.append(f"  {shown} is written more than once in this file; "
+                         f"the gateway reads the {which} line")
     except Exception as exc:
         lines.append("ERROR: shared-memory/.env could not be read or parsed — "
                       + _render_exception(exc, _PHASE_A_EXCEPTION_HINT))
@@ -344,12 +349,19 @@ def _remember_picture_secrets(*pictures: dict) -> None:
 
 
 def _env_file_pairs(override: "str | None") -> dict:
-    """The env file's own pairs. An unreadable file gives {}, and load_split_env reports it."""
+    """The env file's own values. An unreadable file gives {}, and load_split_env reports it.
+
+    Marks the token_env names of every LLM_BACKENDS_JSON line secret, because the line the
+    gateway runs and the line its loader classifies from differ when the key is repeated.
+    """
     if override is None:
         path = secure_env._select_env_file()
     else:
         path = Path(override.strip()) if override.strip() else None
     try:
+        _remember_picture_secrets(*(
+            {key: value} for key, value in secure_env.env_file_lines(path)
+            if secure_env._normalize_key(key) == "LLM_BACKENDS_JSON"))
         return secure_env.read_env_file(path)
     except (OSError, UnicodeError):
         return {}
@@ -465,6 +477,7 @@ def _push_gateway_picture() -> dict:
     if _unit_file_error:
         return {}
     if loaded is None:
+        _env_file_pairs(os.environ.get("SECURE_ENV_FILE"))
         _remember_picture_secrets(os.environ)
         return {}
     # Names from every picture, including one this copy will not apply. The value may sit in a different picture than the JSON.
