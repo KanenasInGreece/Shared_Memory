@@ -1038,16 +1038,23 @@ def test_a_repeated_key_is_noted_without_values_or_unknown_names(tmp_path, mode)
     assert proc.returncode == 0, text
     tail = (f"is set more than once in {env_file}; the gateway does not treat repeated lines "
             "consistently — keep one line.")
+    assert ("Effective configuration:" if mode else "none — the gateway would boot") in proc.stdout
     assert f"NOTE: PG_PASSWORD {tail}" in proc.stdout
     assert f"NOTE: the key on lines 3, 4 {tail}" in proc.stdout
     assert "marker-" not in text
     assert "zq9fragment" not in text.lower()
 
 
-def test_a_file_without_repeats_has_no_note(tmp_path):
+@pytest.mark.parametrize("mode", [["--phase-a-only"], []])
+def test_a_file_without_repeats_has_no_note(tmp_path, mode):
     env_file = tmp_path / "gateway.env"
     env_file.write_text("PG_PASSWORD=marker-one\n")
-    proc = _run(env_overrides={"SECURE_ENV_FILE": str(env_file)}, tmp_path=tmp_path)
+    proc = _run(mode, env_overrides={
+        "PATH": _unit_path(tmp_path, _NOT_FOUND_SHOW),
+        "SECURE_ENV_FILE": str(env_file),
+    }, tmp_path=tmp_path, env_unset=("PG_PASSWORD", "LLM_BACKENDS_JSON"))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert ("Effective configuration:" if mode else "none — the gateway would boot") in proc.stdout
     assert "set more than once" not in proc.stdout
 
 

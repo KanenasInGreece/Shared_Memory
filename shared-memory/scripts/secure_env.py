@@ -406,6 +406,9 @@ _TEMPLATE_KEY = re.compile(r"\s*#?\s*(?:export\s+)?([A-Z][A-Z0-9_]*)=")
 
 def _known_env_names() -> "set[str]":
     """The framework's own setting and secret names, including those in .env.example."""
+    # Imported here: tests copy this module alone into a scratch tree.
+    from framework_defaults import FRAMEWORK_DEFAULTS
+
     known = set(FRAMEWORK_DEFAULTS) | KNOWN_SECRET_NAMES | KNOWN_CONFIG_NAMES
     try:
         template = (Path(__file__).resolve().parent.parent / ".env.example").read_text(encoding="utf-8")
@@ -415,6 +418,14 @@ def _known_env_names() -> "set[str]":
 
 
 def repeated_key_notes(env_path: "Path | None") -> "list[str]":
+    """_repeated_key_notes, or no notes if it fails: a warning must never fail a run."""
+    try:
+        return _repeated_key_notes(env_path)
+    except Exception:
+        return []
+
+
+def _repeated_key_notes(env_path: "Path | None") -> "list[str]":
     """One warning per key set more than once in an env file, ignoring case and export.
 
     Never prints a value or a line. A key the framework does not know is given by its line
@@ -422,10 +433,7 @@ def repeated_key_notes(env_path: "Path | None") -> "list[str]":
     """
     if env_path is None or not env_path.is_file():
         return []
-    try:
-        content = env_path.read_text()
-    except (OSError, UnicodeError):
-        return []
+    content = env_path.read_text()
     seen: dict[str, list[str]] = {}
     for number, line in enumerate(content.splitlines(), 1):
         line = line.strip()
