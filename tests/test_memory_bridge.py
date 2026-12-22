@@ -17,6 +17,9 @@ def load_memory_bridge():
     return module
 
 memory_bridge = load_memory_bridge()
+# The /health probe is cached per process. Start as "probed, nothing published" so no test
+# sends it, and a token with it, to a live gateway.
+memory_bridge._CAPABILITY_CACHE = {}
 
 # Mock data
 MOCK_EMBEDDING = [0.1] * 1024
@@ -24,6 +27,14 @@ MOCK_PG_ID = 42
 MOCK_CONTENT = "Test content"
 MOCK_QUERY = "Test query"
 
+@pytest.fixture
+def no_skew_probe(monkeypatch):
+    """A failed POST makes the client GET /health for version skew; answer it here."""
+    monkeypatch.setattr(memory_bridge, "check_gateway_compat",
+                        AsyncMock(return_value={"compat": "ok"}))
+
+
+@pytest.mark.usefixtures("no_skew_probe")
 @pytest.mark.asyncio
 async def test_save_artifact_coordinator_unreachable():
     with patch("httpx.AsyncClient.post", side_effect=Exception("coordinator down")):
@@ -67,6 +78,7 @@ async def test_search_and_rerank_full_success():
     assert results[0]["content"] == MOCK_CONTENT
     assert results[0]["score"] == 0.95
 
+@pytest.mark.usefixtures("no_skew_probe")
 @pytest.mark.asyncio
 async def test_search_and_rerank_coordinator_unreachable():
     with patch("httpx.AsyncClient.post", side_effect=Exception("coordinator down")):
@@ -785,6 +797,7 @@ def test_no_response_is_decoded_before_its_status_class_is_known():
     )
 
 
+@pytest.mark.usefixtures("no_skew_probe")
 @pytest.mark.asyncio
 async def test_retrospective_timeout_says_slow_not_down():
     """A timed-out retrospective save is the slow-gateway message, not a traceback and not 'unreachable'."""
@@ -796,6 +809,7 @@ async def test_retrospective_timeout_says_slow_not_down():
     assert "unreachable" not in result["message"].lower()
 
 
+@pytest.mark.usefixtures("no_skew_probe")
 @pytest.mark.asyncio
 async def test_retrospective_connect_error_says_unreachable():
     with patch("httpx.AsyncClient.post", side_effect=httpx.ConnectError("refused")):
