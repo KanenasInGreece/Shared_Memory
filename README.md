@@ -295,33 +295,32 @@ XPU support, and no IPEX.
 - **Two Intel GPUs in one host.** Without a mask, each engine also held 191 MiB of device memory
   and 1.8–2.1 GiB of GTT (host memory that the GPU uses) on the other card. Keep the whole
   `/dev/dri` and `by-path` mounts. Set `ZE_ENABLE_PCI_ID_DEVICE_ORDER=1`, and set
-  `ZE_AFFINITY_MASK` to the position of the B580 among the Intel GPUs in PCI bus order. Then
+  `ZE_AFFINITY_MASK` to the index of the B580 among the Intel
+  GPUs in PCI bus order, counted from 0. Then
   create both services again. After that, the other card was empty. When we passed only the
   `/dev/dri` nodes of the B580, oneCCL failed (`ze_fd_manager fill_device_fds`). A host with one
   card sets neither variable.
 
-⚠ **The result is for one card, not for one maker.** We measured it on the Arc B580 (12 GB),
+⚠ **The result is for one card, not for every card from the same maker.** We measured it on the Arc B580 (12 GB),
 which serves both encoders on the Main workstation. It is not a general answer for Arc cards, and
 it does nothing for an AMD card or a host without a GPU.
 
 ⚠ **`nvtop` counts only the GPU work that it may see.** It reads `/proc/<pid>/fdinfo` of each
 process that uses the GPU. The processes of a container run as root by default. So when your user
-runs `nvtop`, it reports 0% for the vLLM encoders while the card is full (power use goes from
+runs `nvtop`, it reports 0% for the vLLM encoders while the card is at full load (power use goes from
 35 W at rest to about 200 W under load). The same load reads 99% when root runs `nvtop`.
 
 The gateway reads this figure through `gpu_load.py` for its status reports. So it cannot see an
-inference server in a container on a card that has these limits. To fix this:
+inference server in a container that runs as root. To fix this:
 
-1. Give `nvtop` the permissions that it needs:
+1. Give `nvtop` the Linux capabilities that it needs:
    `setcap cap_dac_read_search,cap_sys_ptrace,cap_perfmon+ep "$(command -v nvtop)"`.
    You need all three. The README of `nvtop` names only `cap_perfmon`, which is not enough,
    because reading `/proc/<pid>/fd` of another user needs `cap_dac_read_search`.
 2. Run the command again after every package update.
 3. Run `nvtop -s` under load to check the result.
 
-The gateway has its own limits here. A unit with `NoNewPrivileges=yes` makes the kernel ignore
-file permissions on every program that it starts. A `systemd --user` unit cannot give these
-permissions itself (`AmbientCapabilities=` fails with `218/CAPABILITIES`). So with a hardened
+The gateway has its own limits here. A unit with `NoNewPrivileges=yes` makes the kernel ignore file capabilities on every program that it starts. A `systemd --user` unit cannot grant these capabilities itself (`AmbientCapabilities=` fails with `218/CAPABILITIES`). So with a hardened
 user unit, the gateway gets the reading only if the containers run as the same user as the
 gateway (`--user`, plus the `render` and `video` groups). That is the cleaner fix in any case.
 
@@ -375,8 +374,8 @@ on the GPU. We also ran layouts with one encoder on the GPU and with none, and t
   virtual machine restarted its reranker twice and lost the local embedder to the out-of-memory
   killer once, which is why that row says 14. A search took about 1.3 s in vector order without
   a rerank, and 79–81 s when the reranker scored the full default set.
-- **Tested: a virtual machine without a GPU, with encoders and LLM on one local machine.** The same
-  virtual machine, with the local machine also serving a small quantized Gemma (about 2B, about 7K
+- **Tested: a virtual machine without a GPU, with encoders and LLM on one machine on the local network.** The same
+  virtual machine, with that network machine also serving a small quantized Gemma (about 2B, about 7K
   context) as the reasoning model. Postflight passed, including a live completion on a thinking
   model, and REM returned a faithful summary.
 - **Below the minimum: a budget laptop from 2018 (tested).** Two AMD cores, 3.2 GB of usable RAM,
@@ -387,8 +386,7 @@ on the GPU. We also ran layouts with one encoder on the GPU and with none, and t
   endpoint of the gateway said so, and estimated that the embedder ran at a fortieth of the
   expected speed. The same Vulkan encoder image then loaded BGE-M3 on the 2015 Radeon
   integrated GPU, and the save that failed succeeded in eleven seconds. Note that the memory of an
-  integrated GPU is system RAM, and it stays reserved. Every refusal was clear, and every loss of
-  quality showed in the telemetry.
+  integrated GPU is system RAM, and it stays reserved. Every refusal was clear, and every drop in performance showed in the telemetry.
 
 **Speed, so that you can place your own machine.** The rows are the setups above. A rerank of
 20 documents of 5.8K characters on a 6-core CPU takes about 106 s (d9400). The same kind of set,
@@ -618,7 +616,7 @@ proven.
 | **"Gateway refused this request (HTTP 403): Read-only token…"** on save | The token is valid, but it has the role `read`. The gateway refuses the write and says why. | Use an identity that can write for that agent, or accept that this agent only searches. Older clients reported this as "coordinator unreachable". Upgrade the skill if you see that. |
 | **The first save is refused: `project_unknown`** | A new corpus has no registered projects. The gateway never registers a project only because a save names it. | Answer the refusal: confirm the spelling and send the save again with `new_project` (the skill asks you first, see `SKILL.md`). Expect this on every new install. It protects you from a typing error that becomes a project. |
 | **503 on save or search** | The embedder or the reranker is down or `unhealthy`, often because of a wrong model path. | Run `docker compose ps`, then `curl :8888/health` (§15, §17). A save stops instead of storing a record without a vector. |
-| **Search answers, but slowly, or without a rank** | On a 6-core CPU reranker, 20 documents of about 5.8K characters took about 106 s. Under load, the gateway returns results in vector order and leaves the scores empty. It does not invent scores. | Use `RERANK_MAX_DOC_CHARS` to limit the text. `/health` shows the estimated capacity that the client uses to decide how long to wait (§3 Resources, §17). |
+| **Search answers, but slowly, or without a rank** | On a 6-core CPU reranker, 20 documents of about 5.8K characters took about 106 s. Under load, the gateway returns results in vector order and sets the scores to `null`. It does not invent scores. | Use `RERANK_MAX_DOC_CHARS` to limit the text. `/health` shows the estimated capacity that the client uses to decide how long to wait (§3 Resources, §17). |
 | **An upgrade runs `apply.py` and the migration record is empty** | An install older than v0.9.44 created the schema without a record of its migrations. | Run `apply.py --adopt` once. `init_db.sh` now adopts when it creates the database, so a new install never sees this. |
 | **Database failures with no error message (Fedora)** | The inotify limits are too low, or a mount has no `:z` label under SELinux. | §14, §15. |
 | *Bonus:* **the agent "does not know" earlier facts** | Nobody started the skill. | Start it, and ask the agent to search shared memory first. |
@@ -638,7 +636,7 @@ There are three kinds of record. Each has its own job.
 source: a file, a test, a URL, or the conversation itself. The source sets the *weight of the
 evidence*. A claim that a test supports reads as tested, and a claim from a chat reads as
 discussion. Later synthesis then knows how much each claim can carry. The first line of a fact is
-its title: one line that says *why this matters*, for a reader who finds it without the context.
+its title: one line that says *why this matters*, for a reader who finds it without context.
 
 The first time you name a new entity (here `ProxyQueue`), the gateway asks you to confirm it.
 After you confirm, you send the save again with `new_entities`.
@@ -667,13 +665,13 @@ memory_bridge.py save_decision \
   --grounded-in "42:based_on"
 ```
 
-**A retrospective** comes when the result of the vote is in. The decision made a bet. The
+**A retrospective** comes when the evidence is in. The decision made a bet with confidence. The
 retrospective asks the questions that settle it: was this a good idea? Does the state of the
 system, the live data, support it? A retrospective always rests on evidence: it must name the
 facts that did the measuring, because a verdict that measured nothing has nothing to report. Its
 rating is the state of the result, not a school grade: *validated*, *mixed*, *refined*, *pending*
-or *reversed*, which means that reality overruled the decision. A reversal changes the structure:
-the system retires the decision and examines again every synthesis that stated its principle.
+or *reversed*, which means that reality overruled the decision. A reversal has structural effects: the system retires the decision and
+re-examines every synthesis that stated its principle.
 
 ```bash
 memory_bridge.py save_retrospective --pg-id 43 --rating validated \
@@ -684,9 +682,9 @@ memory_bridge.py save_retrospective --pg-id 43 --rating validated \
 ## 5. The space: axes chosen by people
 
 Part of *why* something matters is *where* it belongs. So every record gets a place on named axes
-when you capture it, and people set the axes. The system does not read them out of the text. We
-chose this on purpose: content that people define anchors the space where insights are captured,
-not the inventions of generated text. A model may summarise. It does not decide what a record is
+when you capture it, and people set the axes. The system does not extract them from the text. We
+chose this on purpose: labels that people define anchor the space where insights
+are captured, never guesses from generated text. A model may summarise, but it does not decide what a record is
 about or where it lives.
 
 - The **project** says which body of work a record belongs to. The gateway checks it against a
@@ -727,8 +725,8 @@ memory_bridge.py query why-to-check --title "queue"
 
 ## 7. Fresh over stale: supersession
 
-Knowledge becomes old, and a memory that cannot retire its own old content becomes a risk. The
-rule is **supersession: new content replaces old content.** The system deletes nothing. A
+Knowledge goes out of date, and a memory that cannot retire its own outdated content becomes a risk. The
+rule is **supersession: fresh content replaces outdated content.** The system deletes nothing. A
 corrected fact names its successor. The system keeps the old record, marks it and hides it from
 search. The history stays, and the authority goes.
 
@@ -737,7 +735,7 @@ memory_bridge.py save "The deadlock was driver-version-specific; fixed upstream 
   '{"source":"claude","entities":["ProxyQueue"]}' --supersedes 42
 ```
 
-The effects of a change spread in an honest way:
+The system does not hide the effects of a change:
 
 - A summary or insight that used a superseded source tells you this when you read it. You decide
   then whether the correction matters for your question.
@@ -745,7 +743,7 @@ The effects of a change spread in an honest way:
 - The system reviews insights against new evidence. A reversed decision retires every insight that
   stated it, and the new synthesis goes on without the claim that was overturned.
 
-Nobody edits an old record until it is correct. Successors and retrospectives answer it, and the
+Nobody edits an old record to make it correct. Successors and retrospectives answer it, and the
 answer is what spreads.
 
 ## 8. Dreaming: how records become knowledge
@@ -755,7 +753,7 @@ structure. They are named after the two phases of sleep that they imitate.
 
 **REM, the enrichment pass,** reads each new fact and retrospective and writes a shorter summary
 of it, which later passes build on. It keeps the summary only when it is shorter than the record.
-It writes no edges and no labels. The person who saves a record fixes the entities, the
+It writes no edges and no labels. The person who saves a record sets the entities, the
 relationships between entities that show what the record is about, and its project and domain.
 This happens once, at the moment of the save. Nothing adds to them or suggests them again later.
 
@@ -767,12 +765,12 @@ not. Every line names its source record and says which of the two it shows. We b
 from the Zettelkasten tradition on purpose. There, the card *is the index into the whole system
 of knowledge*: it saves space and tokens, and it gives you a way in. An agent that finds the card
 spends a few hundred tokens to learn what a whole section knows, not thousands to read every
-fact. Then it follows the keys to the two facts that are worth reading in full. The system builds
-the card from the records themselves, so nothing is invented on the way. It rebuilds the card as
+fact. Then it follows the keys to the two facts that are worth reading in full. The system builds the card from the records by fixed rules, without a language
+model, so nothing is invented on the way. It rebuilds the card in place as
 the section grows or its facts retire.
 
-**Insight summaries: the chain of cause.** Where decisions and their retrospectives group
-together, the framework distils the chain. It shows each title of a decision word for word with
+**Insight summaries: the causal chain.** Where decisions and their retrospectives group
+together, the framework distils the chain. It shows the title of each decision word for word with
 one line of its rationale, and each verdict with a link to the decision that it judged. One last
 paragraph names the principle that the chain shows, and its limits. The system builds the
 structure, so the identity of each record survives. The language model only compresses the
@@ -788,7 +786,7 @@ failed and why. A failure never looks like idleness.
 Search works in two steps. First, the vector space proposes candidates, and the reranker scores
 them against your real question. Every tier uses one scale, so a distilled summary ranks above a
 raw fact only when it earns that place. If the reranker is not available, the results say so.
-They do not present vector order as if it were a rank.
+They do not present vector order as if it were ranked order.
 
 Then each result that remains becomes a **seed**. The graph grows the answer outward from it: the
 concepts that the record names, the people and tools behind it, the records that it rests on and
@@ -798,20 +796,20 @@ Filters on the axes make the first step sharper before it starts. When you name 
 section or a time, only records that *belong* there compete. Records that only mention the name
 do not. A filtered search that matches nothing says so. It does not fall back to noise.
 
-Each result that came from superseded sources carries a flag that shows it is old. So the first
+Each summary or insight built from superseded sources carries a flag that shows
+it is out of date. So the first
 thing that you learn about an answer is whether things changed after it was written.
 
 ## 10. Provenance: who, what, why, under what conditions
 
 Every record carries its history, and the history starts with identity. Each agent has its own
 token. The gateway writes the identity that the token proves on every record. When you set up
-tokens, a client cannot claim to be another agent, so `source: claude` is a check, not a claim.
-Tokens give the origin of the agent. Where the connection allows it, the operating system also
-proves which *person* is behind the agent. The next step is proof-of-possession keys, with which
-the person approves the agent with cryptography. We have designed it, and we have not built it
+tokens, a client cannot claim to be another agent, so `source: claude` is verified, not only claimed.
+Tokens prove which agent wrote a record. Where the connection allows it, the operating system also
+proves which *person* is behind the agent. The next step is proof-of-possession keys, where the person uses cryptography to authorise the agent. We have designed it, and we have not built it
 yet.
 
-From there the chain grows in a natural way. A decision knows its person, its AI assistant, its
+From there, the history continues. A decision knows its person, its AI assistant, its
 project, its evidence with the role of each piece, its conditions and its dated results. A fact
 knows its origin and its weight. A summary knows exactly which records it was built from. One
 command shows the whole story of any record:
@@ -825,7 +823,7 @@ memory_bridge.py search --ref decision:43
 
 ## 11. Three diagnostic tests
 
-The *AI Memory & Cognition: The Architect's Playbook* by Vishakha Gupta (ApertureData, 2026)
+*AI Memory & Cognition: The Architect's Playbook* by Vishakha Gupta (ApertureData, 2026)
 asks three questions that any serious AI memory must answer. We keep them here with honest
 answers, and we update the answers as the framework changes.
 
@@ -850,8 +848,8 @@ versions?*
 > examines insights again when their evidence changes, and a reversed decision retires every
 > insight that stated it.
 >
-> *Open edges:* nothing yet measures the quality of consolidation, a sharp abstraction against a
-> blur that loses detail. A flagged summary is renewed at the next fold, not at the moment of
+> *Open edges:* nothing yet measures the quality of consolidation: whether a summary is a sharp
+> abstraction or a blur that loses detail. A flagged summary is renewed at the next fold, not at the moment of
 > supersession, so for a while it serves with a warning and not with a correction.
 
 **The Lineage Test:** *can you follow a decision back to its original sources?*
@@ -863,16 +861,15 @@ versions?*
 > only that it exists. Summaries and insights list exactly the records that they were built from,
 > and one command follows the history of a record from save to fold.
 >
-> *Open edges:* a source citation is free text, so a page number is only a convention. The index
-> from a fact back to every decision that it later influenced is only as complete as the
+> *Open edges:* a source citation is free text, so a page number is only a convention. The reverse index from a fact to every decision that it later influenced is only as complete as the
 > grounding that people recorded.
 
 ## 12. The lifecycle
 
-You save a fact. You ground a decision in it. When there is a result, a retrospective rates the
-decision. An idle cycle folds the section into a summary and, when the chain is strong enough,
-into an insight. A later decision can supersede the earlier one, and you can still walk the old
-record. [`USAGE.md`](shared-memory/USAGE.md) gives the commands and fields. The
+You save a fact, you ground a decision in it, and when there is a result, a
+retrospective rates the decision. An idle cycle folds the section into a summary and, when the chain is strong enough,
+into an insight. A later decision can supersede the earlier one, and you can still follow the history of
+the old record. [`USAGE.md`](shared-memory/USAGE.md) gives the commands and fields. The
 [patterns](shared-memory/SKILL.md#patterns) show how to search, create and edit.
 
 ## 13. What to save
