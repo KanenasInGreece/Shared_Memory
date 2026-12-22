@@ -1313,11 +1313,11 @@ the system catches up. A missing model is a pause, never a loss.
 
 ## 18. The gateway
 
-One endpoint, all agents, same vector space. Every tool points at `http://localhost:8888`; the
-gateway routes embeddings to the embedder, reranking to the reranker, everything else to the
-reasoning pool — and behind the same port it runs the coordinator (all database I/O, per-entity
-locking, the outbox that keeps the two stores atomic) and supervises both dreaming daemons with
-watchdogs.
+There is one address for all agents and one set of vectors. Every tool points at
+`http://localhost:8888`. The gateway sends embeddings to the embedder, reranking to the reranker
+and other requests to the pool of reasoning models. Behind the same port, it runs the coordinator
+(all database work, locks for each entity, and the outbox that keeps the two databases atomic) and
+watches both dreaming daemons with watchdogs.
 
 ```bash
 uv run --no-project --with-requirements requirements-gateway.lock python shared-memory/scripts/hive_mind_proxy.py 8888
@@ -1326,45 +1326,47 @@ curl -H "Authorization: Bearer $AGENT_TOKEN" http://localhost:8888/health
 # without a token, an auth-configured gateway answers only {"status","version","api_version"}
 ```
 
-Run it supervised: a terminal-launched gateway dies with the login session. The `systemd --user`
-unit in [`shared-memory/ops/`](shared-memory/ops/) plus `loginctl enable-linger` gives you a
-gateway that survives logout and reboot; operate it with
+Run the gateway under a supervisor, because a gateway that you start from a terminal stops when
+you log out. The `systemd --user` unit in [`shared-memory/ops/`](shared-memory/ops/) together with
+`loginctl enable-linger` keeps the gateway running after logout and restart. Control it with
 `systemctl --user restart hive-mind-gateway.service`.
 
-The gateway binds to localhost by default. `PROXY_BIND=0.0.0.0` opts into wider exposure — do
-that only over an encrypted overlay (Tailscale, WireGuard); bearer tokens are plaintext over
-HTTP. See [SECURITY.md](SECURITY.md).
+By default, the gateway listens only on your own machine. `PROXY_BIND=0.0.0.0` opens it wider.
+Do that only over an encrypted network such as Tailscale or WireGuard, because bearer tokens
+travel as plain text over HTTP. See [SECURITY.md](SECURITY.md).
 
-The whole topology this chapter describes — agents on top, the gateway and both dreaming
-daemons in the middle, the two stores and the inference pool underneath — can be watched live:
-the companion dashboard ([shared-memory-monitor](https://github.com/KanenasInGreece/Shared_Memory_Monitor))
-renders the gateway's own telemetry surface as the running architecture, with per-link activity
-since the previous poll and a time slider over the history. It connects through a read-only
-token like any other agent ([§19](#19-tokens-and-agents)) — no database access, no privileged
-path.
+You can watch the whole layout of this chapter live: the agents on top, the gateway and the two
+dreaming daemons in the middle, and the two databases and the model pool below. The companion
+dashboard ([shared-memory-monitor](https://github.com/KanenasInGreece/Shared_Memory_Monitor)) draws
+the gateway's own telemetry as the running system, with the activity on each link since the last
+check and a time slider for the history. It connects with a read-only token, like any other agent
+([§19](#19-tokens-and-agents)). It has no access to the databases and no special path.
 
 ![The live architecture, as the companion dashboard renders it](assets/monitor-live-architecture.png)
 
 ## 19. Tokens and agents
 
-Identity is the foundation of provenance, so it is set up once and enforced always:
+Identity is the basis of provenance, so you set it up once and the system always checks it:
 
 ```bash
 bash shared-memory/scripts/bootstrap_tokens.sh
 ```
 
-mints one token per agent, writes the registry (`AGENT_TOKENS`, digest form) into the gateway
-`.env`, and writes each LOCAL agent's token straight into its own skill `.env` (mode 600) —
-nothing is printed here to save. A REMOTE agent's token needs `--reveal <name>` on this same
-invocation (a later, separate run is a full rotation). One token per agent, never shared —
-the gateway stamps every record's `source` from the token, and that stamp is the only thing that
-distinguishes one origin from another. Roles can narrow a token: `AGENT_ROLES=monitor:read`
-confines the companion dashboard to reading; a `backup:admin` token is confined to `/admin/*`
-(quiesce and the outbox drain census at `GET /admin/outbox`).
-The dreaming daemons authenticate the same way — enrichment never claims ownership of the facts
-it enriches.
+This command creates one token for each agent. It writes the list of tokens (`AGENT_TOKENS`, as
+digests) into the gateway `.env`, and writes the token of each LOCAL agent directly into that
+agent's skill `.env` (mode 600). It prints no token for you to save. A REMOTE agent needs
+`--reveal <name>` in this same command, because a later run replaces all tokens.
 
-Installing a client is copying the skill package (every file `MANIFEST.txt` lists) into the agent's skills directory:
+- Give each agent its own token. Do not share tokens. The gateway writes the `source` of every
+  record from the token, and that is the only thing that tells one origin from another.
+- A role can limit a token. `AGENT_ROLES=monitor:read` limits the companion dashboard to reading.
+  A `backup:admin` token can use only `/admin/*` (pause writes, and the count of waiting outbox
+  items at `GET /admin/outbox`).
+- The dreaming daemons authenticate in the same way. Enrichment never claims that the daemon owns
+  the facts that it enriches.
+
+To install a client, copy the skill package (every file that `MANIFEST.txt` lists) into the skills
+folder of the agent:
 
 | Agent | Skill directory | Invocation |
 |---|---|---|
@@ -1376,63 +1378,81 @@ Installing a client is copying the skill package (every file `MANIFEST.txt` list
 | opencode | **skill:** reads `~/.claude/skills/shared-memory/` (Claude Code's directory, by opencode's design) · **MCP:** connector in `opencode.jsonc` ([§21](#21-the-mcp-install-any-mcp-host-one-connector)) | `/shared-memory` via the skill · MCP tools |
 | OpenClaw | the CLI skill, the same package as the other agents | exercised as a client against a live gateway |
 
-**opencode, tested three ways.** As a *skill* client it reads Claude Code's skill directory by design
-— exercised on a test host where opencode is the only agent, and that is the condition: on a host
-that also runs Claude Code, the same behaviour makes opencode present **Claude Code's token** and
-write records as `claude`. Measured, and the containment is three layers deep: set
-`OPENCODE_DISABLE_CLAUDE_CODE=1` in opencode's environment, deny skills in its config
-(`"skill": {"*": "deny"}`), and deny reads of `~/.claude/**` (and every other agent's home and
-`~/.shared-memory/**`) in its permissions — then give it its own identity through the *MCP*
-connector, which is the second tested path (Main workstation and the test host, read-only and
-write roles). As an *installer* it set the framework up on the bare-metal test host from `OPERATE.md`,
-ran the documented upgrade there later, and verified the fixes by inspecting state rather than
-trusting output.
+**opencode, tested three ways.**
 
-Put the agent's `AGENT_TOKEN` in the skill's `.env`, then verify from any shell:
+1. **As a skill client.** opencode reads the skill folder of Claude Code by design. We tested this on
+   a host where opencode is the only agent, and that condition matters. On a host that also runs
+   Claude Code, the same behaviour makes opencode present **the token of Claude Code** and write
+   records as `claude`. We measured this. To contain it, do all three:
+   - set `OPENCODE_DISABLE_CLAUDE_CODE=1` in the environment of opencode;
+   - deny skills in its configuration (`"skill": {"*": "deny"}`);
+   - deny it permission to read `~/.claude/**`, the home of every other agent and
+     `~/.shared-memory/**`.
+
+   Then give it its own identity through the *MCP* connector.
+2. **Through the MCP connector**, on the Main workstation and the test host, with read-only and
+   write roles.
+3. **As an installer.** It set up the framework on the test host from `OPERATE.md`, ran the
+   documented upgrade there later, and checked the fixes by looking at the state, not by trusting
+   the output.
+
+Put the `AGENT_TOKEN` of the agent in the skill `.env`, and then check it from any shell:
 
 ```bash
 uv run --with httpx python ~/.claude/skills/shared-memory/scripts/memory_bridge.py doctor
 ```
 
-The complete client contract — every command, field, and refusal, with the reasoning behind each
-— is [`shared-memory/SKILL.md`](shared-memory/SKILL.md). Keep installed skills current with
-`update_skill.sh` (fetches fresh copies, never overwrites your `.env` — new keys are appended, existing ones left alone).
+[`shared-memory/SKILL.md`](shared-memory/SKILL.md) holds the full contract for the client: every
+command, field and refusal, with the reason for each. Keep installed skills up to date with
+`update_skill.sh`. It gets new copies and never overwrites your `.env`: it adds new keys and keeps
+the ones that you have.
 
 ## 20. Remote clients
 
-The client is thin enough to run anywhere with Python and a route to the gateway. Register a
-token under a name that identifies tool and machine (`laptop-agy`), tunnel the port, install the
-skill, point its `.env` at the tunnel:
+The client is small enough to run anywhere that has Python and a route to the gateway.
+
+1. Register a token under a name that states the tool and the machine (`laptop-agy`).
+2. Open a tunnel to the gateway port.
+3. Install the skill.
+4. Point its `.env` at the tunnel:
 
 ```bash
 ssh -N -L 8888:localhost:8888 user@gateway-host          # keep running; or a ~/.ssh/config entry
 printf 'AGENT_TOKEN=tok_...\nCOORDINATOR_URL=http://localhost:8888\n' > ~/.gemini/skills/shared-memory/.env
 ```
 
-Docker, databases, models and `nvtop` stay on the host; the remote machine needs none of them.
-The identity is the token: the graph knows which machine contributed which fact.
+Docker, the databases, the models and `nvtop` stay on the host. The remote machine needs none of
+them. The token is the identity: the graph knows which machine added which fact.
 
 ## 21. The MCP install: any MCP host, one connector
 
-The MCP surface is the second front door to the same gateway: any MCP host can mount the memory
-this way, and the connector is client-deployable like the CLI skill — install a copy where the
-MCP host runs, give it a token and a route to the gateway. LM Studio, a coding agent
-(opencode, read-only role) and GitHub Copilot in VS Code (read-only, both of its config
-surfaces) are the examples we have exercised end to end, not defaults the surface assumes. The
-connector lives in the
-[`mcp/`](mcp/) folder — server, system prompt and config template together, with its own
-[`mcp/README.md`](mcp/README.md) covering what it exposes, how it deploys and how it
-authenticates. The Copilot walkthrough — two config files with different keys, where the token
-lives on each, and the one trap that cost us the first run — has its own page:
-[`Documentation/vscode-copilot-mcp.md`](shared-memory/Documentation/vscode-copilot-mcp.md).
+MCP is the second front door to the same gateway. Any MCP host can use the memory this way. You
+can deploy the connector to any client machine, as with the CLI skill: install a copy where the
+MCP host runs, and give it a token and a route to the gateway. We have tested LM Studio, a coding
+agent (opencode, with a read-only role) and GitHub Copilot in VS Code (read-only, with both of its
+configuration files) from start to end. They are examples, not limits.
 
-Coding agents that speak MCP — opencode is the one running here — mount the same connector
-without any `mcp.json`: register it as a local MCP server in the agent's own config, and keep
-the token out of that config entirely by pointing `VECTOR_SKILL_ENV` at a client-only `.env`
-that holds nothing but this agent's `AGENT_TOKEN`. Mint that token with the additive path
-(`bootstrap_tokens.sh --add <name> --mcp --install-path <dir>/.env`, `--role read` if the agent
-should only ever search) and the file lands at mode 600 without the value passing through
-anyone's hands. The shape, in OpenCode 1.18.x `opencode.jsonc` (keys go **directly** under `mcp`, not under `mcp.servers`; `command` is one array; the env-var key is `environment`, not `env`; do not copy `mcp/mcp.json`'s Cursor/Claude `command`/`args`/`env` block — 1.18 drops that as "no MCP servers configured"):
+The connector is in the [`mcp/`](mcp/) folder: the server, the system prompt and the configuration
+template, with its own [`mcp/README.md`](mcp/README.md) that says what it offers, how to deploy it
+and how it authenticates. A separate page walks through Copilot:
+[`Documentation/vscode-copilot-mcp.md`](shared-memory/Documentation/vscode-copilot-mcp.md). It
+covers the two configuration files with different keys, where the token goes in each one, and the
+one trap that cost us the first run.
+
+Coding agents that speak MCP (opencode is the one that runs here) use the same connector without
+any `mcp.json`:
+
+1. Register it as a local MCP server in the configuration of the agent.
+2. Keep the token out of that configuration: set `VECTOR_SKILL_ENV` to a `.env` for this client
+   only, which holds nothing but the `AGENT_TOKEN` of this agent.
+3. Create that token with the command that only adds:
+   `bootstrap_tokens.sh --add <name> --mcp --install-path <dir>/.env` (add `--role read` if the
+   agent should only search). The file gets mode 600, and nobody sees the value.
+
+This is the shape in OpenCode 1.18.x `opencode.jsonc`. Put the keys **directly** under `mcp`, not
+under `mcp.servers`. `command` is one array. The key for environment variables is `environment`,
+not `env`. Do not copy the `command`, `args` and `env` block from `mcp/mcp.json`, which is for
+Cursor and Claude: OpenCode 1.18 drops it as "no MCP servers configured".
 
 ```jsonc
 {
@@ -1457,22 +1477,28 @@ anyone's hands. The shape, in OpenCode 1.18.x `opencode.jsonc` (keys go **direct
 }
 ```
 
-Name `uv` by absolute path (`command -v uv`). Point at the **walled copy**, never the checkout's `mcp/`. Search can take tens of seconds; OpenCode's default MCP timeout is 5 s. After writing: `opencode mcp list` must show `shared-memory connected`.
+Give `uv` as a full path (find it with `command -v uv`). Point at the **separate copy** of the
+connector, never at the `mcp/` folder of your checkout. A search can take tens of seconds, and the
+default MCP time limit of OpenCode is 5 s. After you save the file, `opencode mcp list` must show
+`shared-memory connected`.
 
-Give the agent the search-first conduct from
-[`mcp/CONSTITUTION_SNIPPET_MCP.md`](mcp/CONSTITUTION_SNIPPET_MCP.md) in whatever instruction
-file it reads — that file is the MCP counterpart of the CLI skill's constitution snippet
-(`mcp/system-prompt.md` carries the same rules for an LLM server configured by a system
-prompt), and the tool names it teaches (`hybrid_search_and_rerank`, `graph_query`) are exactly
-what the server exposes. `graph_query` (and the CLI `graph` / named `query` templates that
-POST `/memory/graph`) requires a `full` or `admin` token; a `read` token gets 403.
-`hybrid_search_and_rerank`, lineage, and telemetry remain available to `read`.
-At save, `visibility` must be `global`, `scope`, or `private` (default `global`); `visibility=scope`
-requires a non-empty `scope` string.
+Give the agent the search-first rules from
+[`mcp/CONSTITUTION_SNIPPET_MCP.md`](mcp/CONSTITUTION_SNIPPET_MCP.md) in the instruction file that
+it reads. That file is the MCP version of the constitution snippet of the CLI skill
+(`mcp/system-prompt.md` carries the same rules for an LLM server that takes a system prompt). The
+tool names that it teaches (`hybrid_search_and_rerank`, `graph_query`) are exactly the ones that
+the server offers.
 
-Register `mcp/vector-skill.py` in `mcp.json` with the coordinator URL and the `lm_studio` token in
-the `env` block — the token is not optional; without it every call 401s. Restart LM Studio
-completely after any token change (MCP servers read their environment once, at spawn).
+- `graph_query` (and the CLI `graph` and named `query` commands that send to `/memory/graph`) needs
+  a `full` or `admin` token. A `read` token gets 403.
+- `hybrid_search_and_rerank`, lineage and telemetry work with a `read` token.
+- At save, `visibility` is `global`, `scope` or `private` (default `global`). With
+  `visibility=scope`, you must give a `scope` that is not empty.
+
+Register `mcp/vector-skill.py` in `mcp.json` with the coordinator address and the `lm_studio`
+token in the `env` block. The token is not optional: without it, every call gets 401. Restart LM
+Studio completely after any change of the token, because MCP servers read their environment once,
+at start.
 
 ```json
 "rag-orchestrator": {
@@ -1482,20 +1508,22 @@ completely after any token change (MCP servers read their environment once, at s
 }
 ```
 
-Do **not** register a direct database MCP server alongside it — for either store. A raw Bolt or
-SQL connection bypasses read authorization, locking, atomicity and deduplication; it can read
-every private record and write rows invisible to search. `rag-orchestrator` already covers
-retrieval and writes through the authorized path; a database MCP adds no capability, only an
-unguarded route to the same data. Web search is a pluggable second MCP slot (a Tavily
+Do **not** register a direct database MCP server beside it, for either database. A raw Bolt or SQL
+connection goes around the read permissions, the locks, the atomic writes and the duplicate check.
+It can read every private record and write rows that search cannot see. `rag-orchestrator`
+already covers search and writes through the authorized path. A database MCP server adds nothing,
+only an unguarded road to the same data. You can add web search as a second MCP server (a Tavily
 example ships in `mcp/mcp.json`).
 
 ## 22. Backups and restore
 
-Both stores must be backed up — Postgres is the source of truth, but the graph holds
-non-derivable state. One script captures both as a consistent set: it quiesces the gateway
-(writes shed politely, daemons fenced, outbox drained; reads keep flowing; auto-resume on any
-exit), dumps Postgres and exports the graph, and writes a manifest whose presence marks a
-complete set.
+You must back up both databases. Postgres is the source of truth, but the graph holds state that
+you cannot rebuild from it. One script captures both as one consistent set:
+
+1. It pauses writes on the gateway. Writers get a polite refusal, the daemons stop, and the outbox
+   drains. Reads continue, and the system resumes by itself whatever way the script ends.
+2. It dumps Postgres and exports the graph.
+3. It writes a manifest. The manifest marks a set as complete.
 
 ```bash
 bash shared-memory/ops/backup.sh              # full quiesced backup
@@ -1503,14 +1531,14 @@ bash shared-memory/ops/backup.sh --verify     # integrity-check the latest set
 bash shared-memory/ops/restore.sh             # ground-up restore (bring stores up empty first)
 ```
 
-Schedule it with cron or the shipped `systemd --user` timer. The admin token it needs is
-confined to `/admin/*` — it can read the outbox drain census at `GET /admin/outbox`, never
-memory records. Policy — schedule, retention, destination, encryption — is yours; retention
-and destination are set in `.env`.
+Run it on a schedule with cron or the shipped `systemd --user` timer. The admin token that it needs
+can use only `/admin/*`: it can read the count of waiting outbox items at `GET /admin/outbox`, but
+never memory records. The policy is yours: schedule, how long to keep sets, where to put them and
+encryption. Set the retention and the destination in `.env`.
 
 ## 23. Testing
 
-All tests are fully mocked — no live database or gateway required. From the project root:
+All tests use mocks, so they need no live database or gateway. Run them from the project root:
 
 ```bash
 uv run --with pytest --with pytest-asyncio --with fastmcp \
@@ -1519,23 +1547,24 @@ uv run --with pytest --with pytest-asyncio --with fastmcp \
        pytest tests/ -v
 ```
 
-The pre-PR run is that command plus `--with numpy`.
+Before a pull request, run that command with `--with numpy` added.
 
-Every `uv run --with` in this README resolves dependencies fresh, which is fine for trying
-things out. To reproduce the exact dependency versions this framework is developed and tested
-against, `requirements.lock` pins the full runtime tree (hashes included, audited for known
-CVEs at generation time): `uv venv && uv pip sync requirements.lock`. The floors live in
-`requirements.txt`; dev extras in `requirements-dev.txt`.
+Every `uv run --with` in this README gets new versions of the dependencies each time, which is
+fine to try things out. To get the exact versions that we develop and test against,
+`requirements.lock` pins the whole runtime tree (with hashes, checked for known CVEs when we made
+it): `uv venv && uv pip sync requirements.lock`. The minimum versions are in `requirements.txt`,
+and the development extras in `requirements-dev.txt`.
 
-**Live verification — what the mocked suite cannot prove, `postflight.sh` does on a running
-install** ([§3](#3-quick-start) step 9): liveness and payload shape, the client/gateway contract,
-fresh-install schema parity against the live database, the write and read paths, a performance
-baseline, and a real completion through the reasoning backend (skipped, never failing, where none is
-configured). It is run on the Main workstation and on both test hosts at every release; after
-the v0.9.55–0.9.57 releases — which moved the database images to PostgreSQL 17.11, pgvector 0.8.6
-and Neo4j 5.26.30 and added the axis-filter indexes — it passed on all three (2026-08-25), in
-re-baseline mode on the two test hosts whose corpora already carry live summaries. The token it needs
-is exported in the operator's own shell; it never passes through an agent.
+**Live verification: `postflight.sh` proves on a running install what the mocked tests cannot**
+([§3](#3-quick-start), step 9): that the gateway answers in the right shape, that the client and
+gateway agree on the contract, that a new install has the same schema as the live database, that
+writing and reading work, and a speed baseline. It also reports the result of the last request
+to the reasoning LLM; that check can warn but never fails the run. We run it on the Main
+workstation and our other hosts at every release. After the v0.9.55–0.9.57 releases, which moved
+the database images to PostgreSQL 17.11, pgvector 0.8.6 and Neo4j 5.26.30 and added the
+axis-filter indexes, it passed on the three hosts of that time (2026-08-25), in re-baseline mode
+on the two test hosts whose data already held live summaries. You export the token that it needs
+in your own shell. It never goes through an agent.
 
 ---
 
