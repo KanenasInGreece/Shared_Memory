@@ -979,11 +979,14 @@ async def hybrid_search_and_rerank(query: str = "", limit: int = 5, project: str
     - `project`, `domains`, `since`: filters, applied before ranking. Use them
       instead of names or dates in the query text, which also match records that
       only mention the name. `domains` is a list, or one name (a single string is
-      never split; any match qualifies). `since` is an ISO date or datetime;
+      never split; any match qualifies; at most 16, else `filters_invalid`).
+      `since` is an ISO date or datetime;
       it matches records created at or after that time. An
       unknown name matches nothing.
     - `refs`: a list, or one comma-separated string. Returns those records whole
-      and unranked, obsolete ones marked, and ignores `query`.
+      and unranked, obsolete ones marked, and ignores `query`. At most 16
+      `type:id` refs, else `refs_invalid`. For the summaries of an insight, use
+      `summary_refs`; never pass `metadata.summary_ids`.
 
     Reply: JSON text, the same list as the CLI's `search`. If the CLI would print
     a note (unranked rows, keyword fallback because the embedder is down, stale
@@ -1011,6 +1014,9 @@ async def hybrid_search_and_rerank(query: str = "", limit: int = 5, project: str
     successor is readable. `latest_verdict` on a retrospective names the
     verdict that counts most. `found: false` means there is nothing to read.
     An unprocessed fact or retrospective is a `pointer` whose ref must be expanded.
+    A judgement hit also carries `belonging` ({project, domains}), derived on
+    read from the decision and its grounding facts of the same project. The
+    `domains` filter does not match it.
     Reading is two steps. Step one ranks and expands. Step two is
     hybrid_search_and_rerank(refs=["<ref>"]). `read_with` names that call.
     Those explicit reads are record_lineage,
@@ -1178,9 +1184,13 @@ async def save_artifact(content: str, metadata_json: str = "{}") -> str:
     - "source_ref": where the knowledge came from: a path, a URL, a local
       endpoint without a password, or "discussion_context". It never carries a
       secret. Do not invent one to get a `fact_kind`.
+      Right: "live:postgresql://localhost/agent_data".
+      Wrong: "live:postgresql://<user>:<password>@localhost/agent_data".
     - "entities" (optional): short concept nouns. A name that is not registered
       gives `entity_unknown`; ask the operator, then send it also in
       "new_entities". If you have none, omit the key.
+    - "entities_provenance" (optional): who supplied each name in "entities",
+      as {"Name": "operator"} or {"Name": "agent"}.
     - "supersedes": the id of an older fact that this one corrects. The old fact
       is kept, marked, and hidden from search. To retract a fact with no
       replacement, use `supersede`.
@@ -1335,12 +1345,17 @@ async def save_decision(
     sentence. Put one idea in each sentence, and use active voice. Aim for 25 words
     or fewer (20 in an instruction). Use one term for one thing. Keep quotes,
     commands, numbers and error text exact. Do not drop evidence to be brief.
+    Cite other records as fact:N, decision:N or retrospective:N.
 
     Required: title, decided_by, project, rationale, source.
     An authenticated gateway replaces `source` with the agent of your token.
     Put the model in `assisted_by`.
     Optional: assisted_by (comma-separated), confidence, alternatives, grounded_in,
     domain, new_project, new_domain, confirm_distinct_from, elicited.
+
+    Before you save, ask the operator for the grounding facts and their roles,
+    the alternatives, the confidence and the conditions.
+    - `confidence`: high, medium or low.
 
     - `decided_by`: the person only. Put the model in `assisted_by`. A combined
       name creates a second person in the graph. Over a UNIX socket the gateway
@@ -1468,6 +1483,7 @@ async def save_retrospective(
     sentence. Put one idea in each sentence, and use active voice. Aim for 25 words
     or fewer (20 in an instruction). Use one term for one thing. Keep quotes,
     commands, numbers and error text exact. Do not drop evidence to be brief.
+    Cite other records as fact:N, decision:N or retrospective:N.
 
     Required: pg_id (of the decision), rating, notes, grounded_in, source.
     Optional: date, elicited. Ask the operator for the rating and for the
@@ -1571,8 +1587,9 @@ async def supersede(
     those decisions in `decisions_needing_answer`. Ask the operator about each one:
     - The decision still stands: send it again in `acknowledge_standing`.
     - A new fact supports or reverses it: save the new fact first without
-      "supersedes", then `save_retrospective` grounded on it as "NEW_ID:based_on",
-      then call this tool with by=NEW_ID.
+      "supersedes", then `save_retrospective` (rating "validated" or "refined" if
+      the fact supports the decision, "reversed" if it overturns it) grounded on
+      it as "NEW_ID:based_on", then call this tool with by=NEW_ID.
     If the decision already has another standing based-on fact, you can correct in
     one call: `save_artifact` with "supersedes" in metadata_json.
     

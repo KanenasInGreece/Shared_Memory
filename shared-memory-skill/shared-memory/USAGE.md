@@ -55,7 +55,7 @@ If you have no entities, ask once. If there are none, save without `entities`. D
 For a decision, ask one question that covers all of these: facts and roles, alternatives, confidence and conditions. Then save:
 
 ```
-save_decision --title "Sort locks by name" --decided-by "<operator name>" --rationale "Two locks caused deadlocks. We sort locks by name and do not use a global lock. We accept a sort on the hot path." --grounded-in "601:based_on" --alternatives "one global lock" --confidence high --elicited
+save_decision --title "Sort locks by name" --decided-by "<operator name>" --rationale "Two locks caused deadlocks. We sort locks by name. One global lock makes unrelated requests wait. We accept a sort on the hot path. Conditions: lock sets stay small." --grounded-in "601:based_on" --alternatives "one global lock" --confidence high --elicited
 ```
 
 `--assisted-by` is the model. `--decided-by` is the person. The gateway replaces `source` with the agent of your token.
@@ -82,7 +82,7 @@ save_retrospective --pg-id 42 --rating validated --notes "No deadlocks in the so
 | `under_conditions` | The choice holds only under this |
 | `informed_by` | Soft input |
 
-A bare `601` becomes `based_on`. If the `fact_kind` of that fact is `discussion`, it becomes `informed_by`. Name the role when the operator gives one. The gateway refuses a retrospective without `--grounded-in`. It accepts a decision without it, and flags that decision. A full `/health` reply with `"auth_required": false` means that authentication is off.
+A bare `601` becomes `based_on`. If the `fact_kind` of that fact is `discussion`, it becomes `informed_by`. Name the role when the operator gives one. The gateway refuses a retrospective without `--grounded-in`. It accepts a decision without it, and flags that decision.
 
 ```
 --alternatives "one global lock" --alternatives "no lock, retry on conflict"
@@ -243,7 +243,7 @@ status
 doctor
 ```
 
-`status` reads `/health`, then `GET /memory/telemetry`. `doctor` exits with a non-zero code when the client and the gateway do not agree. An anonymous `/health` gives `status`, `version` and `api_version`. To see which backend is down, you need a bearer token. HTTP 503 from `/health` means that the embedder or the reranker is down. Without the embedder, a save cannot make a vector.
+`status` reads `/health`, then `GET /memory/telemetry`. `doctor` exits with a non-zero code when the client and the gateway do not agree. An anonymous `/health` gives `status`, `version` and `api_version`. A full `/health` reply with `"auth_required": false` means that authentication is off. To see which backend is down, you need a bearer token. HTTP 503 from `/health` means that the embedder or the reranker is down. Without the embedder, a save cannot make a vector.
 
 `consolidation.stalled: true` means that at least one cycle type is stalled. `stalled_types` names the stalled types. `eligible_clusters: 0` on `GET /memory/telemetry` means idle. `backend_capability` can keep the numbers of the previous encoder: check `probed_at`. `Documentation/telemetry-contract.md` lists the fields. Do not paste it into a prompt.
 

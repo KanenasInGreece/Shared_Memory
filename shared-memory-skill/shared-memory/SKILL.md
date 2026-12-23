@@ -40,13 +40,13 @@ search --ref fact:57
 
 1. Judge by the content, not by the score. A score ranks the topic, not whether the text answers.
 2. Rephrase the query once.
-3. Remove your filters once. An empty result is not a near-zero result. `--domain` misses retrospectives, decisions without sections, and thematic summaries.
+3. Remove your filters once. `--domain` misses retrospectives, decisions without sections, and thematic summaries.
 4. Expand each on-topic `summary` or `pointer` entry. A full record can hold an answer that its summary does not show.
 5. Say "not found in the store" and name the searches that you ran.
 
-One shortcut: if every hit of an unfiltered, ranked search scores near zero on `score_normalized`, say "not found" and give the scope.
+One shortcut: if every hit of an unfiltered, ranked search scores near zero on `score_normalized`, say "not found" and give the scope. An empty result is not a near-zero result.
 
-`ranked: false` means that the search is not ranked. With `EMBEDDING UNAVAILABLE` or `fallback: keyword`, an empty reply does not mean that nothing is known, and you do not run `lineage` on such a row.
+`ranked: false` means that the search is not ranked. With `EMBEDDING UNAVAILABLE` or `fallback: keyword`, an empty reply does not mean that nothing is known, and you do not run `lineage` on a keyword-fallback row.
 
 A summary hit (`insight_summary`, `community_summary`) answers a question about a pattern or a history. For an exact number or decision, open its `graph_context` refs, or run `lineage summary:N` or `lineage insight:N`.
 
@@ -182,7 +182,7 @@ Branch on the `error` field. Read `message` and follow it. Do not retry unchange
 **A supersession that leaves a decision without grounds.** ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers (decision:2802); the operator's words are carried per decision (fact:2809).
 
 - The decision still stands: `--acknowledge-standing ID "operator's words"`.
-- A new fact supports or reverses it: Save the new fact first, without `--supersedes`. Then save a retrospective with `--grounded-in "NEW_ID:based_on"`. Then supersede the old fact.
+- A new fact supports or reverses it: Save the new fact first, without `--supersedes`. Then save a retrospective (`validated` or `refined` if the fact supports the decision, `reversed` if it overturns it) with `--grounded-in "NEW_ID:based_on"`. Then run `supersede --pg-id OLD_ID --by NEW_ID`.
 
 ## When the install is wrong
 
