@@ -5,13 +5,14 @@ description: Use before every memory search and before answering about history, 
 
 # Shared Memory
 
-Thin client. `<skill-dir>` is the directory that contains this file. It is not an environment variable and not a home-directory guess. Every command is:
+This skill is a thin client. `<skill-dir>` is the directory that contains this file. It is not an environment variable. Do not guess a home directory. Every command has this form:
 
 `uv run --with httpx python <skill-dir>/scripts/memory_bridge.py <argv>`
 
-The gateway is `:8888`. Never call the embedder `:8070` or the reranker `:8071`. Never source (`.`) a skill `.env`; the client reads `AGENT_TOKEN` itself. Do not print the token.
+- The gateway is on `:8888`. Never call the embedder `:8070` or the reranker `:8071`.
+- Never source (`.`) a skill `.env`. The client reads `AGENT_TOKEN` itself. Do not print the token.
 
-**uv on PATH.** Agent shells are non-interactive and non-login. They do not read `~/.bashrc` or `~/.profile`, so a `uv` that lives only under `$HOME/.local/bin` is missing. The command fails and the agent answers some other way, or saves nothing, with no error to the operator. Put `uv` on the default PATH, or set PATH in this agent's own config.
+**Put `uv` on PATH.** Agent shells do not read `~/.bashrc` or `~/.profile`. A `uv` that is only in `$HOME/.local/bin` is then missing. The command fails, and the agent can answer from another source or save nothing. The operator sees no error. Put `uv` on the default PATH, or set PATH in the configuration of this agent.
 
 ## Commands
 
@@ -31,50 +32,88 @@ The gateway is `:8888`. Never call the embedder `:8070` or the reranker `:8071`.
 | Named structural lookup | `query why-to-check\|who-decided\|agent-decisions\|retrospectives` plus that template's flags |
 | Raw read-only Cypher | `graph "<cypher>"` |
 
-`graph` and named CLI `query` templates require `full` or `admin` (`POST /memory/graph`): `why-to-check` (`--title` required, `--project`), `who-decided` (`--title`, `--project`), `agent-decisions` (`--assisted-by`, `--project`), `retrospectives` (`--rating`). Role `read` keeps `search`, `lineage`/`status`, and `telemetry`. With auth configured, anonymous `/health` returns only `status`, `version` and `api_version`; it is not a read-role grant. A full payload that includes `"auth_required": false` means auth is off.
+**Roles.** `graph` and the `query` templates need the role `full` or `admin` (`POST /memory/graph`). The templates and their flags:
 
-Reading is two steps: step one ranks and expands, step two is `search --ref
-<ref>`. `read_with` names that call. Every record entry on search
-`graph_context`, `lineage` and `/memory/graph` is looked up in Postgres on each
-call and carries `text` (never cut), `text_is` (`summary` = a whole shorter
-summary, REM's or a decision's rationale; `full_record` = the whole record;
-`pointer` = no text, the ref is the only context) and `full_record` `{ref,
-chars, read_with}`. A decision's rationale is not the whole decision:
-`read_with` gives its choice and alternatives. Any entry can be expanded by its
-ref, and a `pointer` entry must be. Relations are triples `{relation: {from,
-relation, to, props}, record}`; a null end is a record this caller cannot read.
-A non-record far end is an object `{label, name}` and that item has no `record`
-key. Search never returns superseded or reversed records. Explicit reads show
-them with `obsolete` and `superseded_by` when the successor is readable.
-`retired_grounds` on a decision hit means its evidence was retired: read the
-successor before relying on it. Each `retired_grounds` item names a relation,
-and `superseded_by` when that successor is readable. `latest_verdict` on a
-retrospective names the verdict that counts most. `found: false` means there is
-nothing to read. `lineage`, `search --ref` and a graph query are those reads. An
-unprocessed fact or retrospective is a `pointer` whose ref must be expanded. On
-`/memory/graph`, nodes inside paths and maps are resolved like any node. Only a
-projected property is not the record. `grounded_in`, `consolidated_into` and a
-summary's `sources` are references and carry no text.
+- `why-to-check`: `--title` (required), `--project`
+- `who-decided`: `--title`, `--project`
+- `agent-decisions`: `--assisted-by`, `--project`
+- `retrospectives`: `--rating`
+
+The role `read` keeps `search`, `lineage`, `status` and `telemetry`. When authentication is on, an anonymous `/health` returns only `status`, `version` and `api_version`. That reply does not give you a `read` role. A full reply with `"auth_required": false` means that authentication is off.
+
+**Read in two steps.** Step one is `search`: it ranks and expands. Step two is `search --ref <ref>`: it reads one record. The field `read_with` gives the step-two call.
+
+Every record entry in `graph_context` (from `search`), `lineage` and `/memory/graph` is read from Postgres on each call. It has these fields:
+
+- `text`: never cut.
+- `text_is`: `summary` (a shorter summary of the record, or the rationale of a decision), `full_record` (the whole record) or `pointer` (no text; the ref is the only context).
+- `full_record`: `{ref, chars, read_with}`.
+
+Reading rules:
+
+- You can expand any entry by its ref. You must expand a `pointer` entry. An unprocessed fact or retrospective is a `pointer`.
+- The rationale of a decision is not the whole decision. `read_with` gives its choice and alternatives.
+- `search` never returns superseded or reversed records. `search --ref`, `lineage` and `graph` show them with `obsolete` and, when you can read the successor, `superseded_by`.
+- `retired_grounds` on a decision means that its evidence was retired. Read the successor before you rely on the decision. Each item names a relation, and `superseded_by` when you can read the successor.
+- `found: false` means that there is nothing to read.
+- `USAGE.md`, section "Reply fields", describes relations, graph replies, `latest_verdict` and `belonging`. Load it before you use them.
 
 `save` has no `--project` flag. The client derives the project, or you set `"project"` in the metadata JSON. An explicit value wins.
 
 ## What to expect back and when to stop
 
-1. **Stop after step one when `content` or `text` already answers.** Read each hit's `content` and the `text` of each `graph_context` entry first. If they already answer, stop and answer from them (after lifecycle checks: `stale_sources` and `retired_summaries` → `lineage` before relying; `retired_grounds` → read the successor) — do not call `search --ref` (`read_with`) to confirm (fact:3527: a cold model expanded records whose answer it already held). Expand an entry with `read_with` only when the question needs more than its `text`: a `pointer` entry has no text, so it must be expanded before its relevance can be judged, and a decision's `text` is only its rationale; `read_with` gives its choice and alternatives.
-2. **A `summary` entry is a shorter version of its record, and whether the question needs the whole record is the reader's call.** Before answering that something is not recorded, weigh whether an on-topic summary may hold it (fact:3527: a baseline run concluded "not recorded" without expanding the summary that held the answer).
-3. **Near-zero ranked scores on an unfiltered search mean nothing relevant came back.** When an unfiltered search was ranked (no `EMBEDDING UNAVAILABLE` note, no `fallback: keyword`, no `ranked: false`) and every hit scores near zero on `score_normalized` (if you used a filter, drop it once first; an empty result is not a near-zero result), say "not found" with the scope you searched and stop. An unranked or empty reply in the fallback state is not "nothing known".
-4. **In-domain, the score cannot tell you the answer is missing**, because the score ranks topic, not answerability (fact:3133: an in-domain question with no answer scored above two genuine answers). Judge from the content you read: rephrase once, and drop any filter once (`--domain` misses retrospectives, decisions without sections, and a thematic summary whose section is stored in the singular `metadata.domain`). If a retry finds it, answer from it; answer "not found in the store" (naming the searches you ran) only if the rephrased and unfiltered searches, and any expansions they need, still lack the answer.
-5. **A hit whose `tier` is `insight_summary` or `community_summary` is a thematic narrative over several records.** It answers "what is the pattern, the principle, the history of this theme"; for a summary hit, answer from its `content`. For a specific fact, number, or decision not in its `content`, open the refs in its `graph_context` or run `lineage` with the hit's own `ref` (`summary:N` or `insight:N`) and read its `sources`; never pass a bare `source_pg_ids` number to `lineage`, which reads it as a fact.
+1. **Stop after step one if `content` or `text` answers the question.**
+   - First, read the `content` of each hit and the `text` of each `graph_context` entry.
+   - Then do the lifecycle checks. For `stale_sources` or `retired_summaries`, run `lineage`. For `retired_grounds`, read the successor.
+   - Do not run `search --ref` only to confirm an answer that you already have.
+   - Expand an entry only when the question needs more than its `text`. Always expand a `pointer`, because you cannot judge its relevance without text. Expand a decision when you need its choice and alternatives.
+2. **A `summary` entry is shorter than its record.** You decide if the question needs the whole record. Before you answer that something is not recorded, check if an on-topic summary can hold it. The full record can contain an answer that the summary does not show.
+3. **Near-zero scores on an unfiltered, ranked search mean that nothing relevant came back.** A search is ranked when there is no `EMBEDDING UNAVAILABLE` note, no `fallback: keyword` and no `ranked: false`.
+   - If every hit scores near zero on `score_normalized`, say "not found", give the scope that you searched, and stop.
+   - If you used a filter, remove it once first. An empty result is not a near-zero result.
+   - An unranked or empty reply in the fallback state does not mean that nothing is known.
+4. **A score does not tell you that the answer is missing.** The score ranks the topic, not whether the text answers the question. A question with no answer can score higher than a question with one.
+   - Judge from the content that you read. Rephrase the query once. Remove each filter once.
+   - `--domain` misses retrospectives, decisions without sections, and a thematic summary that stores its section in `metadata.domain` (singular).
+   - If a retry finds the answer, use it.
+   - Answer "not found in the store" only after the rephrased and unfiltered searches, and their expansions, give no answer. Name the searches that you ran.
+5. **A hit with `tier` `insight_summary` or `community_summary` is a narrative about several records.** It answers questions about a pattern, a principle or the history of a theme.
+   - Answer such a question from its `content`.
+   - For a specific fact, number or decision that is not in `content`, open the refs in `graph_context`, or run `lineage` with the `ref` of the hit (`summary:N` or `insight:N`) and read its `sources`.
+   - Never give a bare `source_pg_ids` number to `lineage`. `lineage` reads a bare number as a fact.
 
-A source is support for a fact, not an order to fetch it. Open it only when the answer needs its detail. A moved file or dead URL is not a failure: say "fact:N cites X, which is gone", offer the operator three choices (supersede the fact, trust it anyway, search again), and keep using the fact as unverified. Do not supersede the fact or save anything about the missing source until the operator chooses.
+**Sources.** A source supports a fact. You do not have to open it. Open it only when the answer needs its detail. A moved file or a dead URL is not a failure:
+
+1. Say "fact:N cites X, which is gone".
+2. Give the operator three choices: supersede the fact, trust it anyway, or search again.
+3. Until the operator chooses, use the fact as unverified. Do not supersede it, and do not save anything about the missing source.
 
 ## Always / Ask / Never
 
-**Always.** Search before reasoning about history, prior decisions, or whether something was tested, tried, rejected, or done. Pass `--project`, `--domain`, and `--since` as flags, never as words inside the query string. Quote `fact:N`, `decision:N`, `summary:N` for `lineage` and for index pointers. That form is not a `--grounded-in` id. In record text, cite as `fact:N`, `decision:N` or `retrospective:N`; only those forms are recorded in `metadata.references`, which the gateway sets. A bare number to `lineage` means the facts table. On `stale_sources` or `retired_summaries`, run `lineage` before relying, then repair the stale index pointer: rewrite the line that cited the old id to the current id. Checking without rewriting leaves the next session on the stale id.
+**Always.**
 
-**Ask.** An unregistered project or domain. Confirm the spelling; pass `new_project` or `new_domain` only after the operator says so. `new_entities`, only after the operator says the concept is new. Every `save_decision`. A retrospective's `--rating` and the facts in `--grounded-in`.
+- Search before you reason about history, earlier decisions, or whether something was tested, tried, rejected or done.
+- Pass `--project`, `--domain` and `--since` as flags, never as words in the query string.
+- Give `lineage` a qualified ref: `fact:N`, `decision:N` or `summary:N`. Use the same form in index pointers. A bare number to `lineage` means the facts table. `--grounded-in` does not use the qualified form.
+- In record text, cite `fact:N`, `decision:N` or `retrospective:N`. The gateway records only these forms in `metadata.references`.
+- On `stale_sources` or `retired_summaries`, run `lineage` before you rely on the record. Then repair the stale index pointer: change the old id to the current id. If you do not change it, the next session reads the old id again.
 
-**Never.** Auto-decide. Overwrite a fact in place. `--supersedes` on a decision — overturn it with a retrospective `--rating reversed`. Invent `source_ref` to obtain a `fact_kind`. Share tokens. Call `:8070` or `:8071`. Source (`.`) a skill `.env`.
+**Ask** the operator:
+
+- before you use a project or domain that is not registered. Confirm the spelling, then pass `new_project` or `new_domain`.
+- before you pass `new_entities`. The operator must say that the concept is new.
+- before every `save_decision`.
+- for the `--rating` of a retrospective and the facts in `--grounded-in`.
+
+**Never.**
+
+- Never decide for the operator.
+- Never overwrite a fact in place.
+- Never use `--supersedes` on a decision. Overturn it with a retrospective with `--rating reversed`.
+- Never invent a `source_ref` to get a `fact_kind`.
+- Never share tokens.
+- Never call `:8070` or `:8071`.
+- Never source (`.`) a skill `.env`.
 
 ## Record types
 
@@ -84,7 +123,12 @@ A source is support for a fact, not an order to fetch it. Open it only when the 
 | decision | asserts its own | asserts its own; omit stores none | none | rarely | `--grounded-in` optional; ungrounded is flagged, not refused |
 | retrospective | do not send | do not send | none | the instrument that measured the outcome | required |
 
-`source_ref` says where the knowledge came from, and never carries a secret. Use a path, a URL, a passwordless local endpoint, or `discussion_context`. Right: `live:postgresql://localhost/agent_data`. Wrong: `live:postgresql://<user>:<password>@localhost/agent_data` (a stored source is kept forever). It is not the tokens `tested` or `measured`. Those, with `researched`, `discussion`, and `observation`, are derived `fact_kind` values.
+`source_ref` says where the knowledge came from. It never contains a secret. Use a path, a URL, a local endpoint without a password, or `discussion_context`.
+
+- Right: `live:postgresql://localhost/agent_data`
+- Wrong: `live:postgresql://<user>:<password>@localhost/agent_data` (the store keeps a source permanently)
+
+`tested` and `measured` are not sources. The gateway derives them, and `researched`, `discussion` and `observation`, as `fact_kind` values.
 
 ## Writing a record
 
@@ -111,9 +155,14 @@ query why-to-check --title "AGENTS.md recut"
 search --ref fact:2672
 ```
 
-`--domain` matches stored `metadata.domains` only (not read-side `belonging` or summary `metadata.domain`; unknown names match nothing). Do not `lineage` a keyword-fallback row (`EMBEDDING UNAVAILABLE`, `ranked: false`, `score` 0.0, `score_normalized` 0.5, no Tier-3). In `stale_sources`, `old` may be a fact, decision, or retrospective (`lineage decision:2522`; a 404 names the real ref).
+- `--domain` matches the stored `metadata.domains` only. It does not match the `belonging` that a read derives, or the `metadata.domain` of a summary. An unknown name matches nothing.
+- Do not run `lineage` on a keyword-fallback row (`EMBEDDING UNAVAILABLE`, `ranked: false`, `score` 0.0, `score_normalized` 0.5, no Tier-3).
+- In `stale_sources`, `old` can be a fact, a decision or a retrospective (`lineage decision:2522`). A 404 names the correct ref.
 
-**B — Create.** Run in the project folder (not `$HOME`; `SHARED_MEMORY_PROJECT` overrides). Omit `--domain` for no section (none inherited; metadata `"domain"` becomes `domains`). Empty project is `project_required`; an unknown name is `project_unknown` (never retry unchanged; see `USAGE.md`).
+**B — Create.** Run the command in the project folder, not in `$HOME`. `SHARED_MEMORY_PROJECT` overrides the folder.
+
+- Without `--domain`, the record has no section. It inherits none. A `"domain"` in the metadata becomes `domains`.
+- An empty project is `project_required`. An unknown name is `project_unknown`. Never retry it unchanged (see `USAGE.md`).
 
 ```
 save "v0.9.109 shipped" '{"source":"grok","source_ref":"OPERATE.md"}' --domain delivery
@@ -123,7 +172,11 @@ save_decision --title "Ship the skill index" --decided-by "Xenofon" --rationale 
 save_retrospective --pg-id 2675 --rating validated --notes "The index loads." --grounded-in "2678" --source-ref OPERATE.md
 ```
 
-On `save_decision`, `--grounded-in` ids are bare (`fact:601` drops silently); `--new-domain` requires confirmation; no entities.
+On `save_decision`:
+
+- `--grounded-in` takes bare ids. `fact:601` is dropped and you get no error.
+- `--new-domain` needs the confirmation of the operator.
+- A decision has no entities.
 
 **C — Edit.**
 
@@ -134,11 +187,14 @@ save_retrospective --pg-id 2522 --rating reversed --notes "The split shipped." -
 review-hold --summary-id 411 --pg-id 2672
 ```
 
-On `decision_loses_last_ground`, do not retry `--supersedes`. `save_decision --supersedes 2522` is not an overturn. Re-save does not resolve a renamed section. A newer retrospective on `--pg-id` is the live verdict.
+- On `decision_loses_last_ground`, do not retry `--supersedes`.
+- `save_decision --supersedes 2522` does not overturn a decision.
+- A second save does not resolve a renamed section.
+- The newest retrospective on a `--pg-id` is the live verdict.
 
 ## Capture index
 
-Meaning-bearing flags. Type the flag form.
+These flags change the meaning of a record or a search. Type the flag form.
 
 | Flag | Use |
 |---|---|
@@ -155,13 +211,13 @@ Meaning-bearing flags. Type the flag form.
 
 Ratings: `validated` (held), `mixed` (partly), `refined` (evolved), `pending` (not yet judged), `reversed` (withdrawn; supersedes the decision). Nuance goes in `--notes`.
 
-Refusals. Branch on `error`. One recovery; the second-submission essays are in `USAGE.md`.
+**Refusals.** Read the `error` field. Each code has one recovery. `USAGE.md` explains the second submission.
 
 | Code | Recovery |
 |---|---|
 | `axis_conflict` | Axes are fixed at first write; supersede, do not re-save onto other axes. |
 | `cypher_rejected` | Neo4j rejected the Cypher; fix the query, do not retry unchanged. |
-| `decision_loses_last_ground` | Ask per decision in `decisions_needing_answer` (`acknowledge_standing` is a map; a list is refused). Still stands: `--acknowledge-standing ID "operator's words"`. Save the new fact first on support or reversal, then a retrospective with `--grounded-in "NEW_ID:based_on"`, then supersede. ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers (decision:2802); the operator's words are carried per decision (fact:2809). |
+| `decision_loses_last_ground` | Ask per decision in `decisions_needing_answer` (`acknowledge_standing` is a map; a list is refused). If the decision still stands: `--acknowledge-standing ID "operator's words"`. If a new fact supports or reverses the decision: save the new fact first, then a retrospective with `--grounded-in "NEW_ID:based_on"`, then supersede. ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers. Send the words of the operator for each decision. |
 | `decision_not_visible` | Caller cannot read that decision; do not send its id. |
 | `domain_confusable` | Ask: re-send `confirm_distinct_from` naming the near match, or use the existing name. |
 | `domain_not_allowed_on_judgement` | Do not send a domain on a retrospective; it stores no sections and inherits none. |
@@ -192,9 +248,7 @@ Refusals. Branch on `error`. One recovery; the second-submission essays are in `
 | `unknown_type` | On `save`, omit `type` or send `fact` (decisions use `save_decision`); do not invent a type. |
 | `use_retrospective_endpoint` | Do not use `save` for a retrospective; nothing was written. Use `save_retrospective` (`POST /memory/retrospective`). |
 
-Graph expansion on a judgement hit derives `belonging`: `{project, domains}` on read (never written; facts have no `belonging` key). `domains` is the same-project union of sections on the decision and sections reached through grounding; another project's facts contribute none.
-
-Worked contract. Anonymous `/health`, then `--version`:
+**Version check.** An anonymous `/health` reply, then a `--version` reply:
 
 ```json
 {"status":"ok","version":"1.2.20","api_version":7}
@@ -204,14 +258,17 @@ Worked contract. Anonymous `/health`, then `--version`:
 {"version": "1.2.20", "api_version": 7, "tool": "shared-memory-framework"}
 ```
 
-`doctor` compares this client's `api_version` with the gateway and names which side to upgrade.
+`doctor` compares the `api_version` of this client with the gateway. It names the side that you must upgrade.
 
 ## Self-repair
 
-Run `doctor`. If `compat` is not `ok`, run `bash <skill-dir>/scripts/update_skill.sh`. While incompatible, search is safe; pause writes (fact:870): do not `save`, `save_decision`, or `save_retrospective` until updated. The script fetches every file named in `MANIFEST.txt`, now including `USAGE.md`, and never overwrites `.env`.
+1. Run `doctor`.
+2. If `compat` is not `ok`, run `bash <skill-dir>/scripts/update_skill.sh`.
+
+While the client is incompatible, `search` is safe. Do not `save`, `save_decision` or `save_retrospective` until you update. The script gets every file in `MANIFEST.txt`, which includes `USAGE.md`. It never overwrites `.env`.
 
 ## Load when needed
 
-- `USAGE.md` — elicitation, the Y-statement, second submission, search and lineage.
+- `USAGE.md` — how to ask the operator, the Y-statement, the second submission, search and lineage.
 - `Documentation/schema.md` — store schema (labels, tables). Not the field contract.
-- `CONSTITUTION_SNIPPET.md` — the standing block. Ask before splicing it into a constitution file.
+- `CONSTITUTION_SNIPPET.md` — the standing block. Ask before you add it to a constitution file.

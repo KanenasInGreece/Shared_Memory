@@ -955,92 +955,75 @@ async def hybrid_search_and_rerank(query: str = "", limit: int = 5, project: str
                                    domains: list[str] | str = "",
                                    since: str = "",
                                    refs: list[str] | str = "") -> str:
-    """
-    Search the shared memory: Tier-3 thematic/insight narratives for orientation,
-    Tier-1 facts for precision, expanded through the entity graph.
+    """Search the shared memory before you answer a question about history, an
+    earlier decision, or whether something was tested, tried, rejected or done.
 
-    Returns, as JSON text, the same list of record objects the CLI's `search`
-    prints. Every record entry on search `graph_context`, `lineage` and
-    `/memory/graph` is looked up in Postgres on each call and carries `text`
-    (never cut), `text_is` (`summary` = a whole shorter summary, REM's or a
-    decision's rationale; `full_record` = the whole record; `pointer` = no
-    text, the ref is the only context) and `full_record` `{ref, chars,
-    read_with}`. A decision's rationale is not the whole decision: `read_with`
-    gives its choice and alternatives. Any entry can be expanded by its ref,
-    and a `pointer` entry must be. Relations are triples `{relation: {from,
-    relation, to, props}, record}`; a null end is a record this caller cannot
-    read. A non-record far end is an object `{label, name}` and that item has
-    no `record` key. Search never returns superseded or reversed records.
-    Explicit reads show them with `obsolete` and `superseded_by` when the
-    successor is readable. `retired_grounds` on a decision hit means its
-    evidence was retired: read the successor before relying on it. Each
-    `retired_grounds` item names a relation, and `superseded_by` when that
-    successor is readable. `latest_verdict` on a retrospective names the
-    verdict that counts most. `found: false` means there is nothing to read.
-    An unprocessed fact or retrospective is a `pointer` whose ref must be expanded.
-    Reading is two steps. Step one ranks and expands. Step two is
-    hybrid_search_and_rerank(refs=["<ref>"]). `read_with` names that call.
-    Those explicit reads are record_lineage,
-    hybrid_search_and_rerank(refs=["<ref>"]) and graph_query. When the CLI
-    would print a note on stderr
-    for the same search (unranked rows, the keyword fallback served because
-    the embedder is down, a stale cost projection), the reply is instead the
-    object {"warnings": [<those exact texts>], "results": [<the list>]}.
-    Read `warnings` first: an empty `results` beside a keyword-fallback
-    warning means the ranked search was unavailable, not that nothing is
-    known. A refusal or a transport failure returns the CLI's error object,
-    {"status": "error", "message": ...}, with the gateway's `error` code
-    beside it when it sent one.
+    Results are thematic summaries (orientation) and facts (precision), expanded
+    through the entity graph. The gateway does the search and the read
+    authorization, so you see only the records that you may read.
 
-    Delegates the whole retrieval chain — embedding, vector search, reranking,
-    graph expansion, and READ AUTHORIZATION — to the gateway, so this host sees
-    exactly what every other agent sees, and only what it is permitted to see.
+    Arguments:
+    - `query`: the question.
+    - `project`, `domains`, `since`: filters, applied before ranking. Use them
+      instead of names or dates in the query text, which also match records that
+      only mention the name. `domains` is a list, or one name (a single string is
+      never split; any match qualifies). `since` is an ISO date or datetime. An
+      unknown name matches nothing.
+    - `refs`: a list, or one comma-separated string. Returns those records whole
+      and unranked, obsolete ones marked, and ignores `query`.
 
-    `project`/`domains`/`since` are optional AXIS FILTERS applied to the
-    candidate set BEFORE reranking — a named place (project/domain) or time
-    (since) is a FILTER, not query text: folding a project name into the query
-    text instead ranks records that merely MENTION it above records that
-    BELONG to it. `domains` is a list, or one name (a single string is ONE
-    section name and is never split — pass a list for several; OR semantics, any
-    match qualifies). `since` is an ISO date/datetime
-    (e.g. "2026-08-01T00:00:00") — records created at/after it. An unknown
-    project/domain name is not refused, it simply matches nothing (the read
-    path never blocks on registry state).
+    Reply: JSON text, the same list as the CLI's `search`. If the CLI would print
+    a note (unranked rows, keyword fallback because the embedder is down, stale
+    cost estimate), the reply is {"warnings": [...], "results": [...]}. Read
+    `warnings` first. An empty `results` with a keyword-fallback warning means
+    that ranked search was not available, not that nothing is known.
+    A refusal or a transport failure returns the CLI's error object,
+    {"status": "error", "message": ...}, with the gateway's `error` code.
 
-    `refs` names records to read instead of ranking a query: a non-empty
-    list, or one comma-separated string, returns those records and ignores
-    the query. The named records come back whole, unranked, obsolete ones
-    included and marked.
+    Record entries (here, in `record_lineage` and in `graph_query`) are read from
+    the database on each call:
+    - `text` is never cut. `text_is` is `summary` (a shorter summary, or the
+      rationale of a decision), `full_record` (the whole record) or `pointer`
+      (no text).
+    - `full_record` is `{ref, chars, read_with}`. To expand an entry, call
+      hybrid_search_and_rerank(refs=["<ref>"]). You must expand a `pointer`
+      entry. An unprocessed fact or retrospective is a `pointer`.
+    - A decision's rationale is not the whole decision. `read_with` gives its
+      choice and alternatives.
+    - A relation is `{relation: {from, relation, to, props}, record}`. A null end
+      is a record that you may not read. A far end that is not a record is
+      `{label, name}`, with no `record` key.
+    - Search never returns superseded or reversed records. Explicit reads show
+      them with `obsolete` and, when readable, `superseded_by`.
+    - `retired_grounds` on a decision: its evidence was retired. Each item names
+      a relation and, when readable, `superseded_by`. Read the successor before
+      you rely on the decision.
+    - `latest_verdict` on a retrospective names the verdict that counts most.
+      `found: false` means there is nothing to read.
 
-    Read each hit's `content` and the `text` of each `graph_context` entry first, and stop
-    if they already answer (after lifecycle checks: `stale_sources` and `retired_summaries`
-    → `record_lineage` before relying; `retired_grounds` → read the successor; do not call
-    `read_with` to confirm); call `read_with` (`hybrid_search_and_rerank(refs=[...])`) only
-    when the question needs more than `text`: a `pointer` entry has no text, so it must be
-    expanded before its relevance can be judged;
-    a decision's `text` is only its rationale; `read_with` gives its choice and alternatives;
-    and a `summary` entry is a shorter version of its record where whether the question needs
-    the whole record is the reader's call (before answering that something is not recorded,
-    weigh whether an on-topic summary may hold it). When an unfiltered search is ranked (no
-    keyword-fallback warning and no `ranked: false`) and every hit scores near zero on
-    `score_normalized` (if you used a filter, drop it once first; an empty result is not a
-    near-zero result), nothing relevant came back: say "not found" with the scope searched
-    and stop. For an in-domain question, the score ranks topic, not answerability, so judge
-    from the content you read, rephrase once, and drop any `project`, `domains`, or `since`
-    filter once (`domains` misses retrospectives, decisions without sections, and a thematic
-    summary whose section is stored in the singular `metadata.domain`); if a retry finds it,
-    answer from it, and answer "not found in the store" (naming the searches you ran) only
-    if the rephrased and unfiltered searches, and any expansions they need, still lack the
-    answer. A hit with `tier` `insight_summary` or `community_summary` answers thematic
-    questions ("what is the pattern, principle, or history") — for a summary hit, answer
-    from its `content`; for a specific fact, number, or decision not in its `content`, open
-    the refs in its `graph_context` or call `record_lineage(<the hit's ref>)` (`summary:N`
-    or `insight:N`) and read its `sources`, and never pass a bare `source_pg_ids` number to
-    `record_lineage`.
+    How to answer:
+    1. Read each hit's `content` and the `text` of each `graph_context` entry.
+       Then do the lifecycle checks: for `stale_sources` or `retired_summaries`
+       call `record_lineage`; for `retired_grounds` read the successor. If the
+       text answers the question, stop. Do not call `read_with` to confirm.
+    2. Expand only when the question needs more than `text`. A `summary` can leave
+       out what you need: check before you answer "not recorded".
+    3. If every hit of a ranked, unfiltered search scores near zero on
+       `score_normalized`, say "not found", give the scope, and stop. If you used
+       a filter, remove it once first; an empty result is not a near-zero result.
+    4. The score ranks topic, not whether the text answers. Judge the content.
+       Rephrase once and remove each filter once. `domains` misses retrospectives,
+       decisions without sections, and summaries that keep the section in
+       `metadata.domain`. Say "not found in the store", and name your searches,
+       only after those retries also lack the answer.
+    5. A hit with `tier` `insight_summary` or `community_summary` answers a
+       question about a pattern or history: answer from its `content`. For a
+       specific fact or number, open its `graph_context` refs or call
+       `record_lineage` with the hit's ref (`summary:N` or `insight:N`) and read
+       `sources`. Never pass a bare `source_pg_ids` number to `record_lineage`.
 
-    The wait for this call is sized from the gateway's own published backend
-    capability, not a constant — set SEARCH_TIMEOUT_S (env) to pin an explicit
-    override instead.
+    The wait is sized from the gateway's published backend capability. Set
+    SEARCH_TIMEOUT_S (env) to override it.
     """
     named = _search_refs(refs)
     if isinstance(named, dict):
@@ -1130,68 +1113,42 @@ def _normalize_domains(metadata: dict) -> dict:
 
 @mcp.tool()
 async def save_artifact(content: str, metadata_json: str = "{}") -> str:
-    """Store an artifact in shared memory through the Hive-Mind Gateway.
+    """Save a fact in shared memory.
 
     Write the record in Simplified Technical English: put the point in the first
     sentence, put one idea in each sentence, use active voice, aim for 25 words
     or fewer (20 in an instruction) and use one term for one thing. Keep quotes,
     commands, numbers and error text exactly. Do not drop evidence to be brief.
 
-    Returns, as JSON text, the object the CLI prints for its twin: the
-    gateway's reply (`status`, `pg_id`, `neo4j`, `message`, and the `*_resolved`
-    fields it adds). A refusal or a transport failure returns the CLI's error
-    object, {"status": "error", "message": ...}, with the gateway's `error`
-    code and its other machine-readable fields (for example the `proposals` of
-    `domain_unknown`, or `decisions_needing_answer`) beside it.
+    metadata_json:
+    - "project" (required): the project folder name, checked against a registry.
+      A missing or unknown value gives `project_required` or `project_unknown`
+      with near-match `proposals`. Ask the operator. Do not guess. Send
+      "new_project": true only for a project that the operator confirms is new.
+      Use "general_discussion" for a record with no project; it is searchable but
+      never joins a project's narrative.
+    - "domains" (optional): a list of registered sections of that project. A
+      string "domain" is also accepted. An unknown section gives `domain_unknown`
+      with proposals; send "new_domain": true after the operator confirms. Any
+      other value type gives `domain_shape_invalid`. Ask only if the project has
+      registered sections. No section is always correct.
+    - "supersedes": the id of an older fact that this one corrects. The old fact
+      is kept, marked, and hidden from search. To retract a fact with no
+      replacement, use `supersede`.
+    - The gateway records the agent of your token as `source`. To keep a model
+      name, put it under another key, for example "model".
 
-    Requires a write-capable agent token: a read-only token receives an
-    honest HTTP 403 role refusal from the gateway — expected, do not retry.
+    Do not send a retrospective here. Facts and decisions state their own project
+    and sections; a retrospective has none (`domain_not_allowed_on_judgement`).
 
-    Routes through the Memory Coordinator (POST /memory/save) — no direct DB
-    writes here — so the save gets the full server-side path: BGE-M3 embedding
-    (hard mandate; the coordinator returns 503 if the embedder is down), SHA-256
-    idempotent upsert into Postgres, and a neo4j_outbox row written in the SAME
-    transaction and applied asynchronously by the outbox worker. That closes the
-    ADR-001 dangling-Fact gap the old direct Postgres+Neo4j write left open: the
-    two stores can no longer diverge on a crash between them.
+    Saving identical content again reuses the existing record. The save needs the
+    embedder (503 if it is down).
 
-    Idempotent: identical content reuses the existing row.
-
-    The gateway records the verified agent of the token as the record's
-    `source`, whatever the caller sends, so none is required here. A caller who
-    wants the model name kept puts it under its own key in the metadata (for
-    example "model").
-
-    metadata_json MUST carry "project" on a fact — the canonical value is the
-    project folder name, checked against a registry. A save with none, or with an
-    unregistered value, returns 400 carrying an "error" of project_required or
-    project_unknown plus near-match "proposals". Ask the operator which project
-    applies rather than inferring one; re-send with "new_project": true to
-    register a genuinely new project, or use "general_discussion" for a record
-    that belongs to no project (it saves and searches normally but is never
-    folded into a project's narrative).
-
-    metadata_json MAY carry "domains": ["SECTION_NAME"] — registered SECTIONS of that
-    project as a list of strings. A bare string "domain": "NAME" is still accepted
-    and normalized to "domains". Sections are project-local: the same name under two
-    projects is two sections. The same protocol as project applies — an unregistered
-    value returns 400 with "error": "domain_unknown" plus proposals (matched on a
-    section's DESCRIPTION as well as its name), and "new_domain": true registers it
-    after the operator confirms. A value that is not a string or list of strings
-    returns 400 "domain_shape_invalid". Ask only when the project already HAS
-    registered sections; a record with no domain is filed under its project, which
-    is always correct.
-
-    ⛔ A RETROSPECTIVE MUST NOT CARRY ONE (400
-    "domain_not_allowed_on_judgement"). Facts and decisions assert their own
-    project and domain. Omit on a decision stores no section. It does not
-    take the grounding facts' sections. `belonging` is read-side only. A
-    retrospective does not store sections.
-
-    Supersede-on-save: include "supersedes": <old_pg_id> in metadata_json to save
-    this as a CORRECTION that retires an older fact in one call (the old fact is
-    kept but flagged + hidden from search). To retract a fact WITHOUT a
-    replacement, use the `supersede` tool instead.
+    Returns JSON text, the same object as the CLI: `status`, `pg_id`, `neo4j`,
+    `message` and the `*_resolved` fields. A refusal or a transport failure returns the CLI's error object,
+    {"status": "error", "message": ...}, with the gateway's `error` code and its other
+    fields (for example `proposals` or `decisions_needing_answer`).
+    Needs a token that can write. A read-only token gets HTTP 403; do not retry.
     """
     # Validated here so the model gets a clear error before any network call;
     # the coordinator is the authority and re-checks.
@@ -1316,79 +1273,44 @@ async def save_decision(
     domain: list[str] | str = "",
     new_domain: bool = False,
 ) -> str:
-    """Save an architectural or design decision with full PROV-O provenance.
+    """Save a decision that the operator has confirmed. Never decide for the operator.
 
     Write the record in Simplified Technical English: put the point in the first
     sentence, put one idea in each sentence, use active voice, aim for 25 words
     or fewer (20 in an instruction) and use one term for one thing. Keep quotes,
     commands, numbers and error text exactly. Do not drop evidence to be brief.
 
-    Returns, as JSON text, the object the CLI prints for its twin: the
-    gateway's reply (`status`, `pg_id`, `neo4j`, `message`, and the `*_resolved`
-    fields it adds). A refusal or a transport failure returns the CLI's error
-    object, {"status": "error", "message": ...}, with the gateway's `error`
-    code and its other machine-readable fields (for example the `proposals` of
-    `domain_unknown`, or `decisions_needing_answer`) beside it.
+    Required: title, decided_by, project, rationale, source (the loaded model).
+    Optional: assisted_by (comma-separated), confidence, alternatives, grounded_in,
+    domain, elicited.
 
-    Requires a write-capable agent token: a read-only token receives an
-    honest HTTP 403 role refusal from the gateway — expected, do not retry.
+    - `decided_by`: the person only. Put the model in `assisted_by`. A combined
+      name creates a second person in the graph. Over a UNIX socket the gateway
+      records the operating-system account and keeps your text as
+      `decided_by_claimed`; over TCP your text is stored as written.
+    - `rationale`: give the conditions under which the decision holds, and why you
+      rejected each alternative. Write "conditions: none" if there are none.
+    - `alternatives`: a list, one entry for each option. Entries are never split,
+      so they can contain commas. One string means one alternative.
+    - `grounded_in`: the facts the decision rests on, as "pgid[:role],pgid". The
+      role is based_on, considered, rejected, under_conditions or informed_by. A
+      decision has no entities of its own and gets its topics from these facts.
+      Without them it does not join any theme.
+    - `project`: checked against the registry. An unknown name is refused with
+      proposals. `new_project=True` registers it; the registry entry is permanent,
+      so confirm the spelling with the operator first. If the name is not settled,
+      use "general_discussion". `confirm_distinct_from` names a similar project
+      that yours is different from.
+    - `domain`: registered sections, a list or one name. Omit it and the decision
+      has no section; it does not take those of its facts. `new_domain=True` only
+      after the operator confirms.
+    - `elicited`: True only if you asked the operator for these fields.
 
-    Routes through the Memory Coordinator so the Decision→Human→Project→AIAgent
-    subgraph is written by the outbox worker — no direct Neo4j writes here.
-
-    `domain` names the SECTION(S) of the project this decision belongs to —
-    a list, or one name. A decision asserts its own sections just as it asserts
-    its own project. Naming none stores no section. It does not take the
-    grounding facts' sections. `belonging` is read-side only.
-    Each must already be registered, or pass new_domain=True after the operator
-    confirms. A RETROSPECTIVE may never carry one.
-
-    Required: title, decided_by, project, rationale, source (loaded model name).
-    Optional: assisted_by (comma-separated), confidence, and `alternatives` —
-    a LIST, one entry per alternative. `alternatives` is never split on any
-    separator, so an entry may contain commas and brackets; passing a lone
-    string records exactly one alternative. This is deliberate: splitting on
-    commas shredded 21% of the decisions that carried alternatives, because a
-    well-written option contains them.
-
-    grounded_in is the important one: a decision NAMES NO ENTITIES of its own,
-    it inherits its topics from the facts it rests on, so an ungrounded decision
-    reaches no cluster and never enters cross-project synthesis. Format
-    "pgid[:role],pgid" — role one of based_on/considered/rejected/
-    under_conditions/informed_by (bare id picks the fact's kind-derived default).
-    A decision or retrospective that named entities of its own is refused by
-    the gateway (decision:1664) — this tool accepts none.
-
-    The rationale carries the two things no other field holds: the CONDITIONS
-    the decision is expected to hold under, and WHY each alternative was
-    rejected — `alternatives` records only what was passed over, never why.
-    Write both into the rationale. State "conditions: none" explicitly when
-    there are none, so a deliberate absence cannot be mistaken for an unasked
-    question. Synthesis is told to state each principle's limits and what it
-    chose against; supplying neither invites the model to invent both.
-
-    decided_by names the PERSON only. Do not fold the assisting model into it
-    ("<operator> + <agent>") — that is what assisted_by is for. Each such
-    spelling mints its own :Human node and splits one operator across provenance.
-    Over a UNIX socket the gateway canonicalises this onto the kernel-attested
-    OS account and keeps the wording as decided_by_claimed. This client uses
-    the socket by the same rule as the CLI (COORDINATOR_UDS; see the header of
-    this file); when it connects over TCP instead there is no kernel
-    credential, nothing is attested, and whatever is typed here is stored
-    verbatim.
-
-    elicited: set True when the operator was asked for these fields (drives
-    spine-coverage telemetry, decision 559).
-
-    project is checked against the registry exactly as a fact's is: an
-    unregistered value is refused with near-match proposals rather than
-    silently creating a project. new_project=true declares the value genuinely
-    new and registers it — pass it ONLY after the operator has confirmed the
-    spelling, because it is what separates a new project from a typo, and a
-    registry row is permanent. Work that introduces a project declares it ONCE,
-    on the first record that names it; everything saved afterwards simply uses
-    the now-registered name. If the name is not settled yet, save on
-    "general_discussion" and promote later — never invent a placeholder.
+    Returns JSON text, the same object as the CLI: `status`, `pg_id`, `neo4j`,
+    `message` and the `*_resolved` fields. A refusal or a transport failure returns the CLI's error object,
+    {"status": "error", "message": ...}, with the gateway's `error` code and its other
+    fields (for example `proposals` or `decisions_needing_answer`).
+    Needs a token that can write. A read-only token gets HTTP 403; do not retry.
     """
     decision_data: dict = {
         "title": title,
@@ -1473,38 +1395,28 @@ async def save_retrospective(
     grounded_in: str = "",
     elicited: bool = False,
 ) -> str:
-    """Record an outcome for an existing Decision as a full retrospective
-    record: its own searchable record plus a Retrospective node behind the
-    decision's HAD_OUTCOME trigger edge.
+    """Record the outcome of a decision. Use it after the decision was acted on.
 
     Write the record in Simplified Technical English: put the point in the first
     sentence, put one idea in each sentence, use active voice, aim for 25 words
     or fewer (20 in an instruction) and use one term for one thing. Keep quotes,
     commands, numbers and error text exactly. Do not drop evidence to be brief.
 
-    Returns, as JSON text, the object the CLI prints for its twin: the
-    gateway's reply (`status`, `pg_id`, `neo4j`, `message`, and the `*_resolved`
-    fields it adds). A refusal or a transport failure returns the CLI's error
-    object, {"status": "error", "message": ...}, with the gateway's `error`
-    code and its other machine-readable fields (for example the `proposals` of
-    `domain_unknown`, or `decisions_needing_answer`) beside it.
+    Required: pg_id (of the decision), rating, notes, source.
+    - `rating`: validated, mixed, refined, pending or reversed. `reversed`
+      supersedes the decision. Put the nuance in `notes`. Ask the operator for it.
+    - `grounded_in`: the facts that measured the outcome, "pgid[:role],pgid", the
+      same form as in `save_decision`. A retrospective has no entities and no
+      sections of its own, so these facts carry its topics.
+    - `date`: ISO, default today. `elicited`: True only if you asked the operator.
 
-    Requires a write-capable agent token: a read-only token receives an
-    honest HTTP 403 role refusal from the gateway — expected, do not retry.
+    A decision can have several retrospectives. The newest is its current verdict.
 
-    Use this after a decision has been acted on to close the Why-To loop.
-    Multiple retrospectives per decision are allowed — the newest is the
-    decision's current verdict.
-
-    Required: pg_id (returned by save_decision), rating, notes, source.
-    rating is a closed outcome-state enum: validated | mixed | refined |
-    pending | reversed ('reversed' supersedes the decision; nuance goes in notes).
-    Optional: date (ISO string, default: today). grounded_in: pg_ids of the facts
-    that MEASURED this outcome, same "pgid[:role],pgid" grammar as save_decision
-    (test-grounded retrospectives, decision 542). A retrospective names no
-    entities either — it inherits its topics from those facts, falling back to
-    the decision it judges — so grounded_in is what carries the outcome into
-    synthesis. elicited: set True when the operator was asked for these fields.
+    Returns JSON text, the same object as the CLI: `status`, `pg_id`, `neo4j`,
+    `message` and the `*_resolved` fields. A refusal or a transport failure returns the CLI's error object,
+    {"status": "error", "message": ...}, with the gateway's `error` code and its other
+    fields (for example `proposals` or `decisions_needing_answer`).
+    Needs a token that can write. A read-only token gets HTTP 403; do not retry.
     """
     # Same refusal, same words, as the CLI, before any network call.
     if rating.strip().lower() not in RETRO_RATINGS:
@@ -1565,56 +1477,38 @@ async def supersede(
     by: RecordIdOrZero = 0,
     acknowledge_standing: dict[str, str] | None = None,
 ) -> str:
-    """Retract or supersede an existing FACT (decision 381/384).
+    """Retract a fact that is wrong or out of date, when you do not save its
+    replacement in the same call. The old fact is kept, marked and hidden from
+    search. Supersede only on purpose, never because two records look similar.
 
-    Returns, as JSON text, the object the CLI prints for its twin: the
-    gateway's reply (`status`, `message`, and the ids it echoes). A refusal or
-    a transport failure returns the CLI's error object, {"status": "error",
-    "message": ...}, with the gateway's `error` code and its other
-    machine-readable fields (for example `decisions_needing_answer` on a 409
-    `decision_loses_last_ground`) beside it.
+    Required: pg_id (the fact).
+    Optional: by (the id of an existing successor fact; 0 means none);
+    acknowledge_standing, a map {decision_id: the operator's words}. A list, an
+    empty string or a placeholder is refused.
 
-    Requires a write-capable agent token: a read-only token receives an
-    honest HTTP 403 role refusal from the gateway — expected, do not retry.
-    A 403 decision_not_visible is not a role refusal: drop that decision id
-    from acknowledge_standing (the caller cannot read it) and ask the operator.
+    Decisions and retrospectives are refused (HTTP 400). To overturn a decision,
+    call `save_retrospective` with rating='reversed'. To change a retrospective,
+    save a new one for the same decision.
 
-    Soft: the old fact is KEPT for provenance but flagged, hidden from search,
-    and excluded from consolidation. Supersession is EXPLICIT; never infer it
-    from similarity.
-
-    Decisions and retrospectives are refused with HTTP 400: supersession is the
-    fact lifecycle. To overturn a decision call save_retrospective against it
-    with rating='reversed' — that marks it superseded as the consequence of a
-    verdict that stays in the graph for a successor to ground on. To revise a
-    retrospective, save a NEW one against the same decision; the latest live
-    verdict is the one that counts.
-
-    Use when a stored fact is wrong or outdated and you are NOT saving a
-    replacement in the same call. When the decision already has another standing
-    based-on fact, call save_artifact with "supersedes": <old_pg_id> in its
-    metadata_json. When it does not, save the new fact first, then a
-    retrospective grounded on it as based_on (--grounded-in "NEW_ID:based_on"),
-    then supersede.
-
-    If superseding this fact would leave standing decisions with no other
-    standing fact grounds, the gateway returns HTTP 409 decision_loses_last_ground.
-    Ask the operator about each decision. The body lists them under
-    decisions_needing_answer, not under acknowledge_standing: that key is the
-    map you send, and a list is refused. If the decision still stands, re-send
-    acknowledge_standing as a map of {decision_id: the operator's words}. If the
-    new fact supports it or argues for reversal, save the new fact, then a
-    retrospective grounded on it as based_on (--grounded-in "NEW_ID:based_on"),
-    then supersede.
     ⛔ Refuse a supersession that removes a decision's last based-on fact until
-    the operator answers (decision:2802); the operator's words are carried per
-    decision (fact:2809).
+    the operator answers. Send the operator's words for each decision.
 
-    Required: pg_id (the fact to retract).
-    Optional: by (pg_id of an existing successor fact to point at; 0 = none, any other value is sent as given and the gateway judges it).
-    Optional: acknowledge_standing, a map {decision_id: the operator's non-empty
-    words}. A list, an empty string, or a placeholder is refused by this tool
-    before any call, as an error object.
+    The gateway then answers HTTP 409 `decision_loses_last_ground` and lists the
+    decisions in `decisions_needing_answer`. Ask the operator about each one:
+    - The decision still stands: send it in `acknowledge_standing`.
+    - A new fact supports or reverses it: save the new fact first without
+      "supersedes", then `save_retrospective` grounded on it as "NEW_ID:based_on",
+      then call this tool with by=NEW_ID.
+    If the decision already has another standing based-on fact, you can correct in
+    one call: `save_artifact` with "supersedes" in metadata_json.
+
+    HTTP 403 `decision_not_visible` is not a role refusal: you may not read that
+    decision. Remove its id and ask the operator.
+
+    Returns JSON text, as the CLI does: `status`, `message` and the ids.
+    A refusal or a transport failure returns the CLI's error object,
+    {"status": "error", "message": ...}, with the gateway's `error` code.
+    Needs a token that can write. A read-only token gets HTTP 403; do not retry.
     """
     payload: dict = {"pg_id": pg_id}
     if by:
@@ -1640,24 +1534,18 @@ async def supersede(
 
 @mcp.tool()
 async def review_hold(summary_id: RecordId, pg_id: RecordId) -> str:
-    """Mark a summary's flagged stale source as reviewed-and-held (decision 384).
+    """Mark a stale-source warning as reviewed, when the change does not matter.
 
-    Returns, as JSON text, the object the CLI prints for its twin: the
-    gateway's reply (`status`, `message`, and the ids it echoes). A refusal or
-    a transport failure returns the CLI's error object, {"status": "error",
-    "message": ...}, with the gateway's `error` code and its other
-    machine-readable fields beside it.
+    A summary made from a fact that was later superseded carries `stale_sources`.
+    This call stops that warning for that summary and fact. A later supersession
+    of another source still shows.
 
-    Requires a write-capable agent token: a read-only token receives an
-    honest HTTP 403 role refusal from the gateway — expected, do not retry.
+    Required: summary_id (the summary), pg_id (the superseded fact).
 
-    When a search result carries a stale_sources warning (a summary/insight was
-    synthesised from a since-superseded fact) and you judge the change immaterial,
-    call this so the warning stops re-surfacing for that summary. A later
-    supersession of a DIFFERENT source still surfaces.
-
-    Required: summary_id (the community_summaries id), pg_id (the superseded
-    source fact to acknowledge).
+    Returns JSON text, as the CLI does: `status`, `message` and the ids.
+    A refusal or a transport failure returns the CLI's error object,
+    {"status": "error", "message": ...}, with the gateway's `error` code.
+    Needs a token that can write. A read-only token gets HTTP 403; do not retry.
     """
     try:
         async with _async_client(30.0) as client:
@@ -1702,37 +1590,22 @@ def _role_diagnosis(payload: dict) -> str:
 
 @mcp.tool()
 async def check_memory_health() -> str:
-    """
-    Full-stack diagnostic for the shared-memory infrastructure, returned as JSON
-    text: the gateway's /health body plus `role` and `client` (this is not a
-    CLI object; the CLI's `doctor` prints a smaller compatibility summary). A
-    503 returns its body, the encoder verdict. A refusal or a transport failure
-    returns the CLI's error object, {"status": "error", "message": ...}, with
-    the gateway's `error` code beside it when it sent one.
+    """Check whether the memory system is usable. Returns the gateway's /health body
+    plus `role` and `client`, as JSON text.
 
-    Reports what the gateway reports rather than opening its own database
-    connection to count rows. The gateway is the component that knows whether
-    the stack is healthy; asking it is also the only check that exercises the
-    path this client actually uses.
+    Read `status` (ok, degraded, down) and `dependencies` first: one value for each
+    of postgres, neo4j, embedder, reranker, llm_pool, rem_daemon, nrem_daemon,
+    outbox and registry, with a `reason` when not ok. A stalled consolidation shows
+    only in `dependencies.nrem_daemon` and does not degrade `status`. `warnings`
+    lists crossed limits as {key, limit, observed, unit}.
 
-    Read `status` (ok | degraded | down) and `dependencies` first: one enum per
-    dependency — postgres, neo4j, embedder, reranker, llm_pool, rem_daemon,
-    nrem_daemon, outbox, registry — each with a `reason` when it is not ok.
-    A consolidation stall alone shows in `dependencies.nrem_daemon` only and
-    does not by itself degrade the top `status`.
-    `warnings` lists every limit that has been crossed, as
-    {key, limit, observed, unit}; the NUMBER behind each one is on
-    memory_telemetry.
+    HTTP 503 means one thing: the embedder or the reranker is down, so a save
+    cannot make a vector. Its body is returned. All other faults give HTTP 200 with
+    the value in the body.
 
-    ⛔ HTTP 503 MEANS ONE THING: the embedder or the reranker is down, so a save
-    cannot produce a vector. Every other verdict — a dead Postgres, a failing
-    outbox, a stalled daemon — is served 200 with the enum in the body.
-
-    That full detail requires AGENT_TOKEN to be set (S-10, PR A5): a
-    credential-less caller gets liveness only (status/version/api_version) —
-    the backend roster and per-backend pool state are operational
-    information about this deployment, not something every unauthenticated
-    caller should learn.
+    Without AGENT_TOKEN the reply has only status, version and api_version.
+    A refusal or a transport failure returns the CLI's error object,
+    {"status": "error", "message": ...}, with the gateway's `error` code when there is one.
     """
     try:
         async with _async_client(10.0) as client:
@@ -1759,22 +1632,16 @@ async def check_memory_health() -> str:
 
 @mcp.tool()
 async def memory_telemetry() -> str:
-    """Operational telemetry snapshot from the gateway (GET /memory/telemetry),
-    returned as the same JSON object the CLI's `status --json` reads as its
-    telemetry part; a refusal returns the CLI's error object.
+    """Get operating numbers from the gateway (GET /memory/telemetry), as JSON text.
+    Use this to see how bad a problem is; use `check_memory_health` to see whether
+    the system is usable.
 
-    THE NUMBERS, with the limit stated next to each one: counters, gauges,
-    percentiles and censuses over both backends. `encoders` (per-call embed and
-    rerank latency), `gateway` (request rate, status split, latency, in-flight,
-    load-shed), `outbox` (apply latency, drain rate, and `failed` ALWAYS present
-    even at zero), `postgres`/`neo4j` (pool and query latency), `rem`, `nrem`,
-    `registry` (row counts and ingress refusals), `llm`, `clients`, plus the
-    consolidation, spine, breakdown and compliance rollups.
-
-    Use this for "how bad is it" and check_memory_health for "is it usable".
-    `generated_at` is when the payload was BUILT (it is cached briefly) and
-    `timestamp` when it was served. Read-only; no direct database access needed.
-    The full key-by-key contract is Documentation/telemetry-contract.md.
+    It has counters, gauges and percentiles for `encoders`, `gateway`, `outbox`
+    (`failed` is always present), `postgres`, `neo4j`, `rem`, `nrem`, `registry`,
+    `llm` and `clients`, plus consolidation, spine, breakdown and compliance
+    totals, each with its limit. `generated_at` is when the payload was built (it is
+    cached briefly); `timestamp` is when it was served. Read-only. A refusal returns
+    the CLI's error object. Documentation/telemetry-contract.md lists every key.
     """
     try:
         async with _async_client(15.0) as client:
@@ -1792,41 +1659,20 @@ async def memory_telemetry() -> str:
 
 @mcp.tool()
 async def record_lineage(ref: str) -> str:
-    """It says what happened to one record. Every record entry on search
-    `graph_context`, `lineage` and `/memory/graph` is looked up in Postgres on
-    each call and carries `text` (never cut), `text_is` (`summary` = a whole
-    shorter summary, REM's or a decision's rationale; `full_record` = the whole
-    record; `pointer` = no text, the ref is the only context) and `full_record`
-    `{ref, chars, read_with}`. A decision's rationale is not the whole
-    decision: `read_with` gives its choice and alternatives. Any entry can be
-    expanded by its ref, and a `pointer` entry must be. Relations are triples
-    `{relation: {from, relation, to, props}, record}`; a null end is a record
-    this caller cannot read. A non-record far end is an object `{label, name}`
-    and that item has no `record` key. Search never returns superseded or
-    reversed records. Explicit reads show them with `obsolete` and
-    `superseded_by` when the successor is readable. `retired_grounds` on a
-    decision hit means its evidence was retired: read the successor before
-    relying on it. Each `retired_grounds` item names a relation, and
-    `superseded_by` when that successor is readable. `latest_verdict` on a
-    retrospective names the verdict that counts most. `found: false` means
-    there is nothing to read. An unprocessed fact or retrospective is a
-    `pointer` whose ref must be expanded. Reading is two steps. Step one ranks and
-    expands. Step two is hybrid_search_and_rerank(refs=["<ref>"]). `read_with`
-    names that call. Those explicit reads are record_lineage,
-    hybrid_search_and_rerank(refs=["<ref>"]) and graph_query. An unreadable
-    record answers as a missing record.
+    """Show what happened to one record.
 
-    Returns, as JSON text, the same object the CLI's `lineage` prints.
+    `ref`: a qualified ref such as "fact:816", "decision:840" or "summary:87".
+    Take it from a search result as written. Facts and summaries have separate
+    number sequences, so a bare number is read as a fact and can return an
+    unrelated record.
 
-    This is a READ — GET /memory/status/{ref} makes no mutation, so it is on
-    the gateway's read-role allowlist and a read-only agent token reaches it
-    fine, no 403.
+    Returns JSON text, the same object as the CLI's `lineage`. Record entries have
+    the fields that `hybrid_search_and_rerank` describes: expand a `pointer` entry
+    with hybrid_search_and_rerank(refs=["<ref>"]); a decision's rationale is not
+    the whole decision. Superseded and reversed records are shown, marked
+    `obsolete`. A record that you may not read answers as a missing record.
 
-    `ref` takes a bare id or a QUALIFIED reference: "fact:816", "decision:840",
-    "summary:87". Prefer the qualified form and take it verbatim from a search
-    result. A record id is unique only within its table, and facts and summaries
-    run independent sequences — so a bare integer lifted off a summary result
-    resolves against the facts table and returns a confident, unrelated record.
+    This is a read; a read-only token can use it.
     """
     ref = str(ref).strip()
     ref = _canonical_ref(ref)
@@ -1847,40 +1693,17 @@ async def record_lineage(ref: str) -> str:
 
 @mcp.tool()
 async def graph_query(cypher: str) -> str:
-    """
-    Run a READ-ONLY Cypher query against the knowledge graph. Returns, as JSON
-    text, the same records list the CLI's `graph` prints.
+    """Run a read-only Cypher query on the knowledge graph. Returns the records as
+    JSON text, as the CLI's `graph` does.
 
-    Every record entry on search `graph_context`, `lineage` and `/memory/graph`
-    is looked up in Postgres on each call and carries `text` (never cut),
-    `text_is` (`summary` = a whole shorter summary, REM's or a decision's
-    rationale; `full_record` = the whole record; `pointer` = no text, the ref
-    is the only context) and `full_record` `{ref, chars, read_with}`. A
-    decision's rationale is not the whole decision: `read_with` gives its
-    choice and alternatives. Any entry can be expanded by its ref, and a
-    `pointer` entry must be. Relations are triples `{relation: {from, relation,
-    to, props}, record}`; a null end is a record this caller cannot read. A
-    non-record far end is an object `{label, name}` and that item has no
-    `record` key. Search never returns superseded or reversed records.
-    Explicit reads show them with `obsolete` and `superseded_by` when the
-    successor is readable. `retired_grounds` on a decision hit means its
-    evidence was retired: read the successor before relying on it. Each
-    `retired_grounds` item names a relation, and `superseded_by` when that
-    successor is readable. `latest_verdict` on a retrospective names the
-    verdict that counts most. `found: false` means there is nothing to read.
-    An unprocessed fact or retrospective is a `pointer` whose ref must be expanded.
-    Reading is two steps. Step one ranks and expands. Step two is
-    hybrid_search_and_rerank(refs=["<ref>"]). `read_with` names that call.
-    Those explicit reads are record_lineage,
-    hybrid_search_and_rerank(refs=["<ref>"]) and graph_query. On
-    `/memory/graph`, nodes inside paths and maps are resolved like any node.
-    Only a projected property is not the record. A node this caller cannot
-    read is label only.
+    Needs the role `full` or `admin` (read-only tokens get HTTP 403). The gateway
+    rejects CREATE, DELETE, DETACH DELETE, SET, REMOVE, MERGE, CALL, LOAD CSV and
+    DROP for everyone.
 
-    Requires a token with full or admin role (read-only tokens receive 403).
-    The gateway enforces read-only: CREATE, DELETE, DETACH DELETE, SET, MERGE,
-    CALL, LOAD CSV and DROP are rejected there, not here — a client-side check
-    would be advisory only. Write-Cypher is blocked for everyone.
+    Record entries have the fields that `hybrid_search_and_rerank` describes,
+    also inside paths and maps. A projected property is not the record. A node that
+    you may not read shows its label only. Expand a `pointer` entry with
+    hybrid_search_and_rerank(refs=["<ref>"]).
     """
     try:
         async with _async_client(CALL_TIMEOUT) as client:
