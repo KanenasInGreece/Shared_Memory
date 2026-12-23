@@ -10,6 +10,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - The MCP `save_retrospective` tool accepts `source_ref`, which says what measured the outcome. The CLI already had it as `--source-ref`.
+- The MCP `save_retrospective` tool now lists `grounded_in` as a required argument, because the gateway refuses a retrospective without it.
 
 ### Changed
 

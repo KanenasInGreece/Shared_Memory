@@ -440,6 +440,7 @@ async def test_mcp_save_retrospective_success():
     with patch("httpx.AsyncClient.post", return_value=mock_response) as mock_post:
         result = await vector_skill.save_retrospective(
             pg_id=43, rating="validated", notes="held up in prod", source="qwen3",
+            grounded_in="601",
         )
 
     assert json.loads(result) == {"status": "success", "pg_id": 91, "target_pg_id": 43}
@@ -1206,7 +1207,7 @@ async def test_write_tool_timeout_says_slow_not_unreachable():
             title="t", decided_by="x", project="shared-memory-GitHub",
             rationale="r", source="test")
         retro = await vector_skill.save_retrospective(
-            pg_id=1, rating="validated", notes="n", source="test")
+            pg_id=1, rating="validated", notes="n", source="test", grounded_in="2")
         superseded = await vector_skill.supersede(pg_id=1)
         held = await vector_skill.review_hold(summary_id=1, pg_id=1)
     for result in (saved, decided, retro, superseded, held):
@@ -1257,3 +1258,13 @@ def test_every_tool_docstring_leads_with_what_the_tool_does():
         if not first or first.startswith("Requires") or first.startswith("This is a READ"):
             offenders.append(f"{node.name}: {first!r}")
     assert not offenders, f"tool docstrings do not open on what the tool does: {offenders}"
+
+
+@pytest.mark.asyncio
+async def test_mcp_save_retrospective_schema_requires_grounded_in():
+    """The gateway refuses a retrospective without grounding, so the tool schema
+    a host reads must list it as required."""
+    tools = await vector_skill.mcp.list_tools()
+    schema = next(t for t in tools if t.name == "save_retrospective").parameters
+    assert "grounded_in" in schema["required"]
+    assert "source_ref" not in schema["required"]

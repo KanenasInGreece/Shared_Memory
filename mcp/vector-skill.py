@@ -1473,8 +1473,8 @@ async def save_retrospective(
     rating: str,
     notes: str,
     source: str,
+    grounded_in: str,
     date: str = "",
-    grounded_in: str = "",
     elicited: bool = False,
     source_ref: str = "",
 ) -> str:
