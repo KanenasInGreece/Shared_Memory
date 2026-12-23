@@ -1121,7 +1121,7 @@ RERANKER_CPU_REPLICAS=1
 ```
 
 On a host with less than about 8 GB of RAM, Neo4j does not start with the shipped heap and page
-cache. These settings for small hosts did start:
+cache. Neo4j started with these settings for small hosts:
 
 ```
 NEO4J_HEAP_INITIAL=256M
@@ -1166,7 +1166,8 @@ answered about 5 times faster on inputs of 6K characters than a local CPU contai
 CPUs. It has two limits:
 
 - the host has no rerank endpoint, so the reranker stayed local;
-- with 8 GB, it removes the model that it does not use. So it can serve the embedder **or** a
+- with 8 GB, it unloads from memory whichever model it is not currently using. So it can serve the
+  embedder **or** a
   reasoning LLM, never both while the dreaming calls them in turn.
 
 ```bash
@@ -1198,8 +1199,8 @@ estimate of the gateway. So on a slow CPU host, a search answers late instead of
 its own time limit. Two test hosts showed that failure before we fixed it.
 
 We divide the work on purpose. **The probe measures what the machine can do. The policy says how
-much delay you accept. The queue limit keeps the system inside that range. The memory limit
-protects the model when reality differs from the estimate.** The first is a measurement. The
+much delay you accept. The queue limit keeps the system inside that range. The memory limit protects
+the host when reality differs from the estimate.** The first is a measurement. The
 second is your choice. The third is arithmetic (Little's law: the number of requests in the system
 must not exceed *acceptable wait ÷ service time*, if each one is to finish in time). The fourth is
 a safety measure that you choose to apply. The reranker is the only part that it may sacrifice,
@@ -1219,14 +1220,13 @@ The GPU pays for itself at the encoders. Both models are 0.6 GiB Q8_0 files.
 
 Both encoders on that 4 GB card with the full 8192 window did **not** work. The batch buffers
 overflowed, the reranker moved to host memory with 7.9 GB, and consolidation failed at the step
-that makes vectors, while search still answered. A CPU and a GPU give the same vectors for the
-same text to cosine 0.9996, so a move of the embedder to the card does not move the stored
-vectors.
+that makes vectors, while search still answered. A CPU and a GPU give the same vectors for the same
+text to cosine 0.9996, so moving the embedder to the card does not shift the stored vector space.
 
 Sharing a card has one cost. When called alone, each service is very steady (the delay of the
 reranker varied by about 1 ms). When both are called at once, the average delay rises a little
-(reranker 1.2 times, embedder 1.8 times), but the delay is no longer steady: the slowest 5 % of
-reranker calls take about twice as long. Nothing fails, and everything stays far faster than on a
+(reranker 1.2 times, embedder 1.8 times), but the delay is no longer steady: the reranker's p95
+delay roughly doubles. Nothing fails, and everything stays far faster than on a
 CPU. If you need steady delays under constant parallel load, give each encoder its own small card
 instead of adding VRAM to one.
 
@@ -1269,12 +1269,14 @@ Three things are true in every configuration:
   client sends can move work to a paid or external model. The gateway tries backends in this order:
   lowest `priority`, then smallest context that fits, then a local one before a remote one, then
   the one with the fewest requests.
-- **The gateway counts.** Each request counts against its model for exactly as long as it runs. So
+- **The gateway counts.** Each request counts against its model only while it runs, and is released
+  as soon as it finishes or fails. So
   the figure for how busy a model is stays true, and many daemons that arrive together cannot
   flood a limited external model.
 - **It refuses loudly.** If no backend can take a job, for example because none is declared or the
-  job is too large, the gateway returns a structured error. It does not send the work somewhere
-  else. The record waits, and a gap in the configuration is never treated as a fault in your data.
+  job is too large for every backend, the gateway returns a structured error instead of falling back
+  silently to a backend that cannot fit it. The record waits, and a gap in the configuration is
+  never treated as a fault in your data.
 
 If all declared backends are external, the dreaming runs, and costs money, externally.
 
@@ -1308,13 +1310,13 @@ facts, decisions and retrospectives all work with the encoders alone. The dreami
 stay safely in the queue, and no thematic summaries or insights form until a backend appears. Then
 the system catches up. A missing model is a pause, never a loss.
 
-> **Never call `:8070` or `:8071` directly.** The gateway on `:8888` keeps one shared set of
-> vectors. Never point `EMBEDDER_URL` at the reranker: asked to embed, it answers HTTP 200 with a
+> **Never call `:8070` or `:8071` directly.** The gateway on `:8888` enforces one shared vector
+> space. Never point `EMBEDDER_URL` at the reranker: asked to embed, it answers HTTP 200 with a
 > vector of the right shape and no meaning. The silent failures are the ones to remember.
 
 ## 18. The gateway
 
-There is one address for all agents and one set of vectors. Every tool points at
+There is one address for all agents and one shared vector space. Every tool points at
 `http://localhost:8888`. The gateway sends embeddings to the embedder, reranking to the reranker
 and other requests to the pool of reasoning models. Behind the same port, it runs the coordinator
 (all database work, locks for each entity, and the outbox that keeps the two databases atomic) and
@@ -1329,7 +1331,8 @@ curl -H "Authorization: Bearer $AGENT_TOKEN" http://localhost:8888/health
 
 Run the gateway under a supervisor, because a gateway that you start from a terminal stops when
 you log out. The `systemd --user` unit in [`shared-memory/ops/`](shared-memory/ops/) together with
-`loginctl enable-linger` keeps the gateway running after logout and restart. Control it with
+`loginctl enable-linger` keeps the gateway running after logout and after a machine reboot. Control
+it with
 `systemctl --user restart hive-mind-gateway.service`.
 
 By default, the gateway listens only on your own machine. `PROXY_BIND=0.0.0.0` opens it wider.
@@ -1341,7 +1344,7 @@ dreaming daemons in the middle, and the two databases and the model pool below. 
 dashboard ([shared-memory-monitor](https://github.com/KanenasInGreece/Shared_Memory_Monitor)) draws
 the gateway's own telemetry as the running system, with the activity on each link since the last
 check and a time slider for the history. It connects with a read-only token, like any other agent
-([§19](#19-tokens-and-agents)). It has no access to the databases and no special path.
+([§19](#19-tokens-and-agents)). It has no access to the databases and no privileged access.
 
 ![The live architecture, as the companion dashboard renders it](assets/monitor-live-architecture.png)
 
@@ -1361,8 +1364,8 @@ agent's skill `.env` (mode 600). It prints no token for you to save. A REMOTE ag
 - Give each agent its own token. Do not share tokens. The gateway writes the `source` of every
   record from the token, and that is the only thing that tells one origin from another.
 - A role can limit a token. `AGENT_ROLES=monitor:read` limits the companion dashboard to reading.
-  A `backup:admin` token can use only `/admin/*` (pause writes, and the count of waiting outbox
-  items at `GET /admin/outbox`).
+  A `backup:admin` token can use only `/admin/*`: to quiesce writes and daemons, and to read the
+  count of waiting outbox items at `GET /admin/outbox`.
 - The dreaming daemons authenticate in the same way. Enrichment never claims that the daemon owns
   the facts that it enriches.
 
@@ -1387,15 +1390,15 @@ folder of the agent:
    records as `claude`. We measured this. To contain it, do all three:
    - set `OPENCODE_DISABLE_CLAUDE_CODE=1` in the environment of opencode;
    - deny skills in its configuration (`"skill": {"*": "deny"}`);
-   - deny it permission to read `~/.claude/**`, the home of every other agent and
-     `~/.shared-memory/**`.
+   - deny reads of `~/.claude/**`, the home of every other agent and `~/.shared-memory/**` in its
+     permissions.
 
    Then give it its own identity through the *MCP* connector.
-2. **Through the MCP connector**, on the Main workstation and the test host, with read-only and
-   write roles.
-3. **As an installer.** It set up the framework on the test host from `OPERATE.md`, ran the
-   documented upgrade there later, and checked the fixes by looking at the state, not by trusting
-   the output.
+2. **Through the MCP connector.** We tested it on the Main workstation and the test host, with
+   read-only and write roles.
+3. **As an installer.** It set up the framework on the bare-metal test host from `OPERATE.md`, ran
+   the documented upgrade there later, and checked the fixes by looking at the state, not by
+   trusting the output.
 
 Put the `AGENT_TOKEN` of the agent in the skill `.env`, and then check it from any shell:
 
@@ -1446,9 +1449,9 @@ any `mcp.json`:
 1. Register it as a local MCP server in the configuration of the agent.
 2. Keep the token out of that configuration: set `VECTOR_SKILL_ENV` to a `.env` for this client
    only, which holds nothing but the `AGENT_TOKEN` of this agent.
-3. Create that token with the command that only adds:
-   `bootstrap_tokens.sh --add <name> --mcp --install-path <dir>/.env` (add `--role read` if the
-   agent should only search). The file gets mode 600, and nobody sees the value.
+3. Create that token without replacing existing tokens: `bootstrap_tokens.sh --add <name> --mcp
+   --install-path <dir>/.env` (add `--role read` if the agent should only search). The file gets
+   mode 600, and nobody sees the value.
 
 This is the shape in OpenCode 1.18.x `opencode.jsonc`. Put the keys **directly** under `mcp`, not
 under `mcp.servers`. `command` is one array. The key for environment variables is `environment`,
@@ -1512,8 +1515,9 @@ at start.
 Do **not** register a direct database MCP server beside it, for either database. A raw Bolt or SQL
 connection goes around the read permissions, the locks, the atomic writes and the duplicate check.
 It can read every private record and write rows that search cannot see. `rag-orchestrator`
-already covers search and writes through the authorized path. A database MCP server adds nothing,
-only an unguarded road to the same data. You can add web search as a second MCP server (a Tavily
+already covers search and writes through the authorized path. A database MCP server adds no new
+capability, only an unguarded route to the same data. You can add web search as a second MCP server
+(a Tavily
 example ships in `mcp/mcp.json`).
 
 ## 22. Backups and restore
@@ -1521,7 +1525,7 @@ example ships in `mcp/mcp.json`).
 You must back up both databases. Postgres is the source of truth, but the graph holds state that
 you cannot rebuild from it. One script captures both as one consistent set:
 
-1. It pauses writes on the gateway. Writers get a polite refusal, the daemons stop, and the outbox
+1. It pauses writes on the gateway. Writers get a polite refusal, the daemons pause, and the outbox
    drains. Reads continue, and the system resumes by itself whatever way the script ends.
 2. It dumps Postgres and exports the graph.
 3. It writes a manifest. The manifest marks a set as complete.
@@ -1550,16 +1554,17 @@ uv run --with pytest --with pytest-asyncio --with fastmcp \
 
 Before a pull request, run that command with `--with numpy` added.
 
-Every `uv run --with` in this README gets new versions of the dependencies each time, which is
-fine to try things out. To get the exact versions that we develop and test against,
+Every `uv run --with` in this README resolves unpinned dependencies fresh, which is fine when you
+try things out. To get the exact versions that we develop and test against,
 `requirements.lock` pins the whole runtime tree (with hashes, checked for known CVEs when we made
 it): `uv venv && uv pip sync requirements.lock`. The minimum versions are in `requirements.txt`,
 and the development extras in `requirements-dev.txt`.
 
 **Live verification: `postflight.sh` proves on a running install what the mocked tests cannot**
 ([§3](#3-quick-start), step 9): that the gateway answers in the right shape, that the client and
-gateway agree on the contract, that a new install has the same schema as the live database, that
-writing and reading work, and a speed baseline. It also reports the result of the last request
+gateway agree on the contract, that a new install has the same schema as the live database, and that
+writing and reading work. It also measures a speed baseline. It also reports the result of the last
+request
 to the reasoning LLM; that check can warn but never fails the run. We run it on the Main
 workstation and our other hosts at every release. After the v0.9.55–0.9.57 releases, which moved
 the database images to PostgreSQL 17.11, pgvector 0.8.6 and Neo4j 5.26.30 and added the
@@ -1594,15 +1599,15 @@ The [CHANGELOG](CHANGELOG.md) and the release history record how the system got 
   disarms lines that look like protocol commands. The graph refuses labels and relationships
   outside its known set, and the entity check stops a record from creating vocabulary by itself.
   Search returns raw facts word for word, because Tier 1 is the record.
-- **Consolidation can be repeated and keeps the content.** Thematic folds are deterministic: the
+- **Consolidation is reproducible and keeps the content.** Thematic folds are deterministic: the
   same inputs give the same bytes, so the structure is faithful by design. An audit before v1.0.0
   took a sample of the live database. It checked that **insights** follow a frame that the machine
-  owns (the code inserts the titles word for word and the `pg_id` numbers, so the model writes
-  only one-sentence summaries and a last principle), and that **thematic summaries** join the
-  records that they were built from. In an insight, the code inserts the titles and ids, and the
-  model writes the one-sentence summary and the last principle.
+  owns (the code inserts the exact titles and Postgres IDs, so the model writes only one-sentence
+  summaries and a closing principle), and that **thematic summaries** join the records that they
+  were built from. In an insight, the code inserts the titles and IDs, and the model writes the
+  one-sentence summary and the closing principle.
 - **A save must pass the entity check.** A save that names an entity outside the registry is
-  refused, with the exact steps to create it. Only an operator creates one. A new concept enters
+  refused, with the exact steps to create it. Only an operator can create an entity. A new concept enters
   the graph only when a person says so, and a typing error never becomes a concept.
 - **Authentication uses a bearer token and a person identity that the kernel proves.** An agent
   shows a token that the gateway knows by its digest. On the local socket, the gateway also reads
