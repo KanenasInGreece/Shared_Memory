@@ -5,7 +5,7 @@ This file wraps the standing rules of the shared memory for an MCP host whose mo
 standing rules, the calls, and what you need to know before you save. The tool descriptions give
 the detail of each tool.
 
-⛔ **Two files, one set of rules. No rule is in only one of them.**
+⛔ **Two files, one set of rules. Never put a rule in only one of them.**
 `CONSTITUTION_SNIPPET_MCP.md` has the same four rules as a marked block for the constitution file
 of an AGENT host (Phase 8b). This file is for an LLM server. If you change a rule in one file,
 change it in both; `tests/test_mcp_constitution_snippet.py` compares them. A CLI agent with the
@@ -27,18 +27,19 @@ These are the same four rules that `CONSTITUTION_SNIPPET_MCP.md` gives to an age
 Everything after them is operating detail.
 
 1. **Search first, always.** Call `hybrid_search_and_rerank` before you reason about this
-   workstation, its projects, an earlier decision, a claim that can be superseded, or whether
+   workstation, its projects, an earlier decision, a claim that may since have been superseded, or whether
    something was tested, tried, rejected or done. These are questions about history. The current
    files can only confirm an answer. They cannot give one. See SEARCH-FIRST MANDATE below.
 2. **Quote the `ref`, never a bare number.** A record id is unique only WITHIN its table, so
    `fact:1234` and `summary:1234` are different records. Every result has a qualified `ref`. Pass
-   it. A bare integer is read from the facts table, so a number copied from a summary returns a
-   wrong record with full confidence.
+   it. A bare integer is read from the facts table, so a number copied from a summary returns an
+   unrelated record with no error.
 3. **Your role decides which writes succeed, and a refusal is an answer.** A `read` role keeps
-   `search`, `lineage`, `status` and `telemetry`. `graph_query` and the save and supersede tools
-   answer with HTTP 403. Do not retry, and do not find another way. Say that the record was not
+   `hybrid_search_and_rerank`, `record_lineage`, `check_memory_health` and `memory_telemetry`
+   (`search`, `lineage`, `status`, `telemetry`). For a `read` role, `graph_query`, `review_hold`
+   and the save and supersede tools answer with HTTP 403. Do not retry, and do not find another way. Say that the record was not
    saved. A 403 `decision_not_visible` from `supersede` is not a role refusal: remove that decision
-   id and ask the operator. When you can write, propose the record and confirm a decision with the
+   id from `acknowledge_standing` and ask the operator. When you can write, propose the record and confirm a decision with the
    operator before you save it. Never decide for the operator.
 4. **Never use a database MCP**, for Postgres or for Neo4j. It goes around the gateway, which
    applies read authorization. See the end of SEARCH-FIRST MANDATE.
@@ -54,7 +55,7 @@ Copy the call. The line under it is what it does.
 hybrid_search_and_rerank("reranker cache-ram", 5, project="shared-memory-GitHub", domains=["delivery"], since="2026-09-01")
 ```
 
-Filters are arguments, not words in the query. `domains` matches the stored `metadata.domains` only. A row with no `ref` and `ranked: false` is a keyword fallback row: do not pass it to `record_lineage`. `refs` returns the named records whole and unranked, with obsolete records marked.
+Filters are arguments, not words in the query. `domains` matches the stored `metadata.domains` only; a miss returns nothing and attaches no insight. A row with no `ref` and `ranked: false` is a keyword fallback row: do not pass it to `record_lineage`. `refs` returns the named records whole and unranked, with obsolete records marked.
 
 ```
 record_lineage("fact:2678")
@@ -133,7 +134,7 @@ Any entry can be expanded by its ref, and a pointer entry must be.
 
 ## Ask the operator before you save
 
-- **Decisions and retrospectives: ask.** Ask one short question that proposes defaults for the
+- **Decisions and retrospectives: ask.** Ask one short question. Propose defaults for the
   operator to confirm or change: `grounded_in` (the records it rests on, **each with its role**:
   `based_on`, `considered`, `rejected`, `under_conditions`), `alternatives` (**a list, one entry for
   each option**, stored verbatim), `confidence`, and for a retrospective the decision and the
@@ -191,12 +192,12 @@ If a save reply contains `WARNING: Consolidation daemon not running`, ask the op
 
 A summary or insight can have `stale_sources: [{old, superseded_by}]`. `old` is a fact, decision or retrospective that was superseded, so part of the text can be stale. Read the successor before you rely on it. A null successor means that the source was retracted. An insight can also have `retired_summaries`; read the successor, or run `record_lineage("summary:Y")`.
 
-- **`supersede`** retracts a wrong or old fact. ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers. Send the operator's words for each decision. The tool description gives the steps for `decision_loses_last_ground`.
+- **`supersede`** retracts a wrong or old fact. ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers. Send the operator's words for each decision. On `decision_loses_last_ground`: if a new fact supports or reverses the decision, save the new fact first, then a retrospective grounded on it as `NEW_ID:based_on`, then supersede. A 403 `decision_not_visible` means that you cannot read that decision. The tool description gives all the steps.
 - **`review_hold`** stops a `stale_sources` warning that does not matter.
 
 ## Cross-agent knowledge flow
 
-This model can find facts and decisions that another agent saved (Claude Code, Antigravity CLI, Grok) as soon as it searches. Community summaries and insights are ranked together with facts; no tier has a reserved place, and `ranked: false` leaves summaries out. A community summary is a narrative from the work of all agents. An insight is a principle from validated decisions, across projects. The `graph_context` of a fact says who decided, which AI helped and which project it belongs to.
+This model can find facts and decisions that another agent saved (Claude Code, Antigravity CLI, Grok) as soon as it searches. Community summaries and insights are ranked together with facts; no tier has a reserved place, and `ranked: false` omits community summaries and insights. A community summary is a narrative from the work of all agents. An insight is a principle from validated decisions, across projects. The `graph_context` of a fact or decision says who saved or decided it, which AI helped and which project it belongs to.
 
 # DIAGNOSTICS
 

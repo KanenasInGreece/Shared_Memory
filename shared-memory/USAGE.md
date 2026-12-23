@@ -48,7 +48,7 @@ A bare `601` becomes `based_on`. If the `fact_kind` of that fact is `discussion`
 --alternatives "one global lock" --alternatives "no lock, retry on conflict"
 ```
 
-Use one flag for each option. The value is stored verbatim. Put the reason against each option in `--rationale`.
+Use one flag for each option. The gateway stores the value verbatim. Put the reason against each option in `--rationale`.
 
 ## Entities
 
@@ -60,7 +60,7 @@ Entity refusals:
 
 - `entities_not_allowed_on_judgement`: a decision or retrospective sent `entities`.
 - `new_entities_invalid`: a name is only in `new_entities`.
-- `entity_unknown`: ask. Then send the new names again in `new_entities`, each also in `entities`.
+- `entity_unknown`: ask the operator. Then send the save again with the new names in both `entities` and `new_entities`.
 - `entity_confusable`: ask. Then send `confirm_distinct_from` with the near match, or use the existing name.
 - `entity_reserved`: the name is a schema word or a project name, which includes the project of this record. Remove it, or name the concept.
 - Limits: 50 names (`entities_list_too_long`) and 200 characters for a name (`entity_name_too_long`).
@@ -113,7 +113,7 @@ Use `new_domain: true` or `--new-domain` only after the operator confirms.
 save "same words" '{"source":"grok"}' --domain other
 ```
 
-The same content with another project or section is `axis_conflict`. Supersede instead. A second save does not resolve a renamed section. `registry_unavailable` (503): nothing was written. Retry.
+The same content with another project or section is `axis_conflict`. Supersede instead. Saving the same content again does not resolve a renamed section. `registry_unavailable` (503): nothing was written. Retry.
 
 `use_retrospective_endpoint`: `POST /memory/save` got the type `retrospective`. Nothing was written. Use `save_retrospective` with the pg id of that decision (`POST /memory/retrospective`). Do not retry `save`.
 
@@ -143,7 +143,7 @@ review-hold --summary-id 12 --pg-id 42
 - `superseded_by` is present only when you can read the successor. A null value in `stale_sources` is a retraction.
 - `old` can be a fact, a decision or a retrospective. Run `lineage` with the qualified ref. A 404 names the correct ref. Do not assume `fact:`.
 - A non-empty `unsupported` list on an insight means that a superseded fact left a decision without thematic support. To restore it, save a retrospective (`validated` or `refined`) on that decision, grounded on the new fact. Or reverse the decision.
-- A null `superseded_by` in `retired_summaries` depends on `superseded_reason`. `'lineage'` with no successor: the group does not qualify any more, the insight stays, review it. `'coverage'`: a larger summary replaced it.
+- A null `superseded_by` in `retired_summaries` depends on `superseded_reason`. `'lineage'` with no successor: the group does not qualify any more, the insight still stands, review it. `'coverage'`: a larger summary replaced it.
 - Run `lineage summary:Y` for the detail.
 - The `source_pg_ids` of an insight are decisions and retrospectives. Those of a community summary are facts.
 
@@ -177,7 +177,7 @@ save_retrospective --pg-id 42 --rating reversed --notes "The global lock won." -
 
 `--supersedes` and `supersede` refuse a decision or a retrospective. A new retrospective on the same `--pg-id` is the live verdict.
 
-If a supersession would leave a standing decision with no other standing fact, the gateway refuses with HTTP 409 `decision_loses_last_ground`. Ask the operator about each decision. What you send next depends on the answer:
+If a supersession would leave a standing decision with no other standing grounding fact, the gateway refuses with HTTP 409 `decision_loses_last_ground`. Ask the operator about each decision. What you send next depends on the answer:
 1. **The decision still stands.** Send `--acknowledge-standing ID "the operator's words"` once for each decision. A bare id, an empty string or a placeholder is refused. There is no `id:answer` syntax.
 2. **The new fact supports the decision.** Save the new fact WITHOUT `--supersedes`. Save a retrospective (`validated` or `refined`) grounded on the new fact as based_on (`--grounded-in "NEW_ID:based_on"`). Then supersede the old fact with `--by <new_id>`. The decision now has a standing fact, so no acknowledgement is necessary. Name the role: a bare id on a discussion fact becomes `informed_by`, and the gateway refuses again.
 3. **The new fact argues for reversal.** Save the new fact WITHOUT `--supersedes`. Save a retrospective (`reversed`) grounded on the new fact as based_on (`--grounded-in "NEW_ID:based_on"`). Then supersede the old fact with `--by <new_id>`. The decision is now superseded, so no acknowledgement is necessary.
@@ -205,7 +205,7 @@ doctor
 
 `status` reads `/health`, then `GET /memory/telemetry`. `doctor` exits with a non-zero code when the client and the gateway do not agree. An anonymous `/health` gives `status`, `version` and `api_version`. To see which backend is down, you need a bearer token. HTTP 503 from `/health` means that a save cannot make an embedding.
 
-`consolidation.stalled: true` means that at least one cycle type is stalled. `stalled_types` names it. `eligible_clusters: 0` on `GET /memory/telemetry` means idle. `backend_capability` can keep the numbers of the previous encoder: check `probed_at`. `Documentation/telemetry-contract.md` lists the fields. Do not paste it into a prompt.
+`consolidation.stalled: true` means that at least one cycle type is stalled. `stalled_types` names the stalled types. `eligible_clusters: 0` on `GET /memory/telemetry` means idle. `backend_capability` can keep the numbers of the previous encoder: check `probed_at`. `Documentation/telemetry-contract.md` lists the fields. Do not paste it into a prompt.
 
 A non-null outbox `failed_age` is for the operator (see the runbook). The client does not retry it.
 

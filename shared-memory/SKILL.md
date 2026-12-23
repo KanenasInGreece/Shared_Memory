@@ -5,7 +5,7 @@ description: Use before every memory search and before answering about history, 
 
 # Shared Memory
 
-This skill is a thin client. `<skill-dir>` is the directory that contains this file. It is not an environment variable. Do not guess a home directory. Every command has this form:
+This skill is a thin client. `<skill-dir>` is the directory that contains this file. It is not an environment variable. Do not guess it from a home directory. Every command has this form:
 
 `uv run --with httpx python <skill-dir>/scripts/memory_bridge.py <argv>`
 
@@ -75,17 +75,17 @@ summary's `sources` are references and carry no text.
    - Expand an entry only when the question needs more than its `text`. Always expand a `pointer`, because you cannot judge its relevance without text. Expand a decision when you need its choice and alternatives.
 2. **A `summary` entry is shorter than its record.** You decide if the question needs the whole record. Before you answer that something is not recorded, check if an on-topic summary can hold it. The full record can contain an answer that the summary does not show.
 3. **Near-zero scores on an unfiltered, ranked search mean that nothing relevant came back.** A search is ranked when there is no `EMBEDDING UNAVAILABLE` note, no `fallback: keyword` and no `ranked: false`.
-   - If every hit scores near zero on `score_normalized`, say "not found", give the scope that you searched, and stop.
    - If you used a filter, remove it once first. An empty result is not a near-zero result.
+   - If every hit of that unfiltered search scores near zero on `score_normalized`, say "not found", give the scope that you searched, and stop.
    - An unranked or empty reply in the fallback state does not mean that nothing is known.
-4. **A score does not tell you that the answer is missing.** The score ranks the topic, not whether the text answers the question. A question with no answer can score higher than a question with one.
-   - Judge from the content that you read. Rephrase the query once. Remove each filter once.
+4. **On an in-domain search, a score does not tell you that the answer is missing.** The score ranks the topic, not whether the text answers the question. An in-domain question with no answer can score higher than a question with one.
+   - Judge from the content that you read. Rephrase the query once. Drop your filters once.
    - `--domain` misses retrospectives, decisions without sections, and a thematic summary that stores its section in `metadata.domain` (singular).
    - If a retry finds the answer, use it.
    - Answer "not found in the store" only after the rephrased and unfiltered searches, and their expansions, give no answer. Name the searches that you ran.
 5. **A hit with `tier` `insight_summary` or `community_summary` is a narrative about several records.** It answers questions about a pattern, a principle or the history of a theme.
    - Answer such a question from its `content`.
-   - For a specific fact, number or decision that is not in `content`, open the refs in `graph_context`, or run `lineage` with the `ref` of the hit (`summary:N` or `insight:N`) and read its `sources`.
+   - For a specific fact, number or decision that is not in `content`, open the refs in `graph_context`. Or run `lineage` with the `ref` of the hit (`summary:N` or `insight:N`) and read its `sources`.
    - Never give a bare `source_pg_ids` number to `lineage`. `lineage` reads a bare number as a fact.
 
 **Sources.** A source is support for a fact, not an order to fetch it. Open it only when the answer needs its detail. A moved file or a dead URL is not a failure:
@@ -106,7 +106,7 @@ summary's `sources` are references and carry no text.
 
 **Ask** the operator:
 
-- before you use a project or domain that is not registered. Confirm the spelling, then pass `new_project` or `new_domain`.
+- before you use a project or domain that is not registered. Confirm the spelling, and pass `new_project` or `new_domain` only after the operator says so.
 - before you pass `new_entities`. The operator must say that the concept is new.
 - before every `save_decision`.
 - for the `--rating` of a retrospective and the facts in `--grounded-in`.
@@ -195,7 +195,7 @@ review-hold --summary-id 411 --pg-id 2672
 
 - On `decision_loses_last_ground`, do not retry `--supersedes`.
 - `save_decision --supersedes 2522` does not overturn a decision.
-- A second save does not resolve a renamed section.
+- Saving the same content again does not resolve a renamed section.
 - The newest retrospective on a `--pg-id` is the live verdict.
 
 ## Capture index
@@ -277,6 +277,6 @@ While the client is incompatible, `search` is safe. Do not `save`, `save_decisio
 
 ## Load when needed
 
-- `USAGE.md` — how to ask the operator, the Y-statement, the second submission, search and lineage.
+- `USAGE.md` — elicitation, the Y-statement, the second submission, search and lineage.
 - `Documentation/schema.md` — store schema (labels, tables). Not the field contract.
 - `CONSTITUTION_SNIPPET.md` — the standing block. Ask before you add it to a constitution file.

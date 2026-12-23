@@ -967,7 +967,8 @@ async def hybrid_search_and_rerank(query: str = "", limit: int = 5, project: str
     - `project`, `domains`, `since`: filters, applied before ranking. Use them
       instead of names or dates in the query text, which also match records that
       only mention the name. `domains` is a list, or one name (a single string is
-      never split; any match qualifies). `since` is an ISO date or datetime. An
+      never split; any match qualifies). `since` is an ISO date or datetime;
+      it matches records created at or after that time. An
       unknown name matches nothing.
     - `refs`: a list, or one comma-separated string. Returns those records whole
       and unranked, obsolete ones marked, and ignores `query`.
@@ -1003,6 +1004,15 @@ async def hybrid_search_and_rerank(query: str = "", limit: int = 5, project: str
     Those explicit reads are record_lineage,
     hybrid_search_and_rerank(refs=["<ref>"]) and graph_query.
 
+    Explicit reads show obsolete records; search does not. An insight can carry
+    `retired_summaries: [{summary_id, superseded_reason, superseded_by,
+    unsupported}]`. Read the successor, or call record_lineage("summary:Y"). A
+    non-empty `unsupported` list means that a superseded fact left a decision
+    without thematic support. Restore it with a `validated` or `refined`
+    retrospective grounded on the new fact, or reverse the decision.
+    
+    Branch on the `error` code, not on the wording of `message`.
+    
     How to answer:
     1. Read each hit's `content` and the `text` of each `graph_context` entry.
        Then do the lifecycle checks: for `stale_sources` or `retired_summaries`
@@ -1010,17 +1020,20 @@ async def hybrid_search_and_rerank(query: str = "", limit: int = 5, project: str
        text answers the question, stop. Do not call `read_with` to confirm.
     2. Expand only when the question needs more than `text`. A `summary` can leave
        out what you need: check before you answer "not recorded".
-    3. If every hit of a ranked, unfiltered search scores near zero on
-       `score_normalized`, say "not found", give the scope, and stop. If you used
+    3. A search is ranked when there is no keyword-fallback warning and no
+       `ranked: false`. If every hit of a ranked, unfiltered search scores near
+       zero on `score_normalized`, say "not found", give the scope, and stop. If you used
        a filter, remove it once first; an empty result is not a near-zero result.
-    4. The score ranks topic, not whether the text answers. Judge the content.
+    4. For an in-domain question, the score ranks topic, not whether the text
+       answers. Judge the content.
        Rephrase once and remove each filter once. `domains` misses retrospectives,
        decisions without sections, and summaries that keep the section in
        `metadata.domain`. Say "not found in the store", and name your searches,
-       only after those retries also lack the answer.
+       only after those retries, and any expansions they need, also lack the answer.
     5. A hit with `tier` `insight_summary` or `community_summary` answers a
        question about a pattern or history: answer from its `content`. For a
-       specific fact or number, open its `graph_context` refs or call
+       specific fact, number or decision that is not in `content`, open its
+       `graph_context` refs or call
        `record_lineage` with the hit's ref (`summary:N` or `insight:N`) and read
        `sources`. Never pass a bare `source_pg_ids` number to `record_lineage`.
 
@@ -1117,10 +1130,10 @@ def _normalize_domains(metadata: dict) -> dict:
 async def save_artifact(content: str, metadata_json: str = "{}") -> str:
     """Save a fact in shared memory.
 
-    Write the record in Simplified Technical English: put the point in the first
-    sentence, put one idea in each sentence, use active voice, aim for 25 words
-    or fewer (20 in an instruction) and use one term for one thing. Keep quotes,
-    commands, numbers and error text exactly. Do not drop evidence to be brief.
+    Write the record in Simplified Technical English. Put the point in the first
+    sentence. Put one idea in each sentence, and use active voice. Aim for 25 words
+    or fewer (20 in an instruction). Use one term for one thing. Keep quotes,
+    commands, numbers and error text exact. Do not drop evidence to be brief.
 
     metadata_json:
     - "project" (required): the project folder name, checked against a registry.
@@ -1130,18 +1143,21 @@ async def save_artifact(content: str, metadata_json: str = "{}") -> str:
       Use "general_discussion" for a record with no project; it is searchable but
       never joins a project's narrative.
     - "domains" (optional): a list of registered sections of that project. A
-      string "domain" is also accepted. An unknown section gives `domain_unknown`
+      string "domain" is also accepted. Sections belong to one project: the same
+      name in two projects is two sections. An unknown section gives `domain_unknown`
       with proposals; send "new_domain": true after the operator confirms. Any
       other value type gives `domain_shape_invalid`. Ask only if the project has
-      registered sections. No section is always correct.
+      registered sections. A record without a section is filed
+      under its project, which is always correct.
     - "supersedes": the id of an older fact that this one corrects. The old fact
       is kept, marked, and hidden from search. To retract a fact with no
       replacement, use `supersede`.
     - The gateway records the agent of your token as `source`. To keep a model
       name, put it under another key, for example "model".
 
-    Do not send a retrospective here. Facts and decisions state their own project
-    and sections; a retrospective has none (`domain_not_allowed_on_judgement`).
+    Do not send a retrospective here. ⛔ A retrospective must never carry a section
+    (`domain_not_allowed_on_judgement`). Facts and decisions state their own project
+    and sections. `belonging` is derived on read only.
 
     Saving identical content again reuses the existing record. The save needs the
     embedder (503 if it is down).
@@ -1277,14 +1293,14 @@ async def save_decision(
 ) -> str:
     """Save a decision that the operator has confirmed. Never decide for the operator.
 
-    Write the record in Simplified Technical English: put the point in the first
-    sentence, put one idea in each sentence, use active voice, aim for 25 words
-    or fewer (20 in an instruction) and use one term for one thing. Keep quotes,
-    commands, numbers and error text exactly. Do not drop evidence to be brief.
+    Write the record in Simplified Technical English. Put the point in the first
+    sentence. Put one idea in each sentence, and use active voice. Aim for 25 words
+    or fewer (20 in an instruction). Use one term for one thing. Keep quotes,
+    commands, numbers and error text exact. Do not drop evidence to be brief.
 
     Required: title, decided_by, project, rationale, source (the loaded model).
     Optional: assisted_by (comma-separated), confidence, alternatives, grounded_in,
-    domain, elicited.
+    domain, new_project, new_domain, confirm_distinct_from, elicited.
 
     - `decided_by`: the person only. Put the model in `assisted_by`. A combined
       name creates a second person in the graph. Over a UNIX socket the gateway
@@ -1295,13 +1311,17 @@ async def save_decision(
     - `alternatives`: a list, one entry for each option. Entries are never split,
       so they can contain commas. One string means one alternative.
     - `grounded_in`: the facts the decision rests on, as "pgid[:role],pgid". The
-      role is based_on, considered, rejected, under_conditions or informed_by. A
+      role is based_on, considered, rejected, under_conditions or informed_by. A bare id takes the default for the kind of
+      that fact. A
       decision has no entities of its own and gets its topics from these facts.
       Without them it does not join any theme.
+      The gateway refuses entities on a decision or retrospective with
+      `entities_not_allowed_on_judgement`.
     - `project`: checked against the registry. An unknown name is refused with
       proposals. `new_project=True` registers it; the registry entry is permanent,
       so confirm the spelling with the operator first. If the name is not settled,
-      use "general_discussion". `confirm_distinct_from` names a similar project
+      use "general_discussion". Never invent a
+      placeholder. Declare a new project once, on the first record that names it. `confirm_distinct_from` names a similar project
       that yours is different from.
     - `domain`: registered sections, a list or one name. Omit it and the decision
       stores no section. It does not take the grounding facts' sections. `new_domain=True` only
@@ -1399,17 +1419,19 @@ async def save_retrospective(
 ) -> str:
     """Record the outcome of a decision. Use it after the decision was acted on.
 
-    Write the record in Simplified Technical English: put the point in the first
-    sentence, put one idea in each sentence, use active voice, aim for 25 words
-    or fewer (20 in an instruction) and use one term for one thing. Keep quotes,
-    commands, numbers and error text exactly. Do not drop evidence to be brief.
+    Write the record in Simplified Technical English. Put the point in the first
+    sentence. Put one idea in each sentence, and use active voice. Aim for 25 words
+    or fewer (20 in an instruction). Use one term for one thing. Keep quotes,
+    commands, numbers and error text exact. Do not drop evidence to be brief.
 
     Required: pg_id (of the decision), rating, notes, source.
+    Optional: grounded_in, date, elicited.
     - `rating`: validated, mixed, refined, pending or reversed. `reversed`
-      supersedes the decision. Put the nuance in `notes`. Ask the operator for it.
+      supersedes the decision. Put the nuance in `notes`. Confirm the rating with the operator.
     - `grounded_in`: the facts that measured the outcome, "pgid[:role],pgid", the
       same form as in `save_decision`. A retrospective has no entities and no
-      sections of its own, so these facts carry its topics.
+      sections of its own, so these facts carry its topics
+      (without them, the topics of the decision).
     - `date`: ISO, default today. `elicited`: True only if you asked the operator.
 
     A decision can have several retrospectives. The newest is its current verdict.
@@ -1481,7 +1503,7 @@ async def supersede(
 ) -> str:
     """Retract a fact that is wrong or out of date, when you do not save its
     replacement in the same call. The old fact is kept, marked and hidden from
-    search. Supersede only on purpose, never because two records look similar.
+    search and consolidation. Supersede only on purpose, never because two records look similar.
 
     Required: pg_id (the fact).
     Optional: by (the id of an existing successor fact; 0 means none);
@@ -1495,20 +1517,23 @@ async def supersede(
     ⛔ Refuse a supersession that removes a decision's last based-on fact until
     the operator answers (decision:2802); the operator's words are carried
     per decision (fact:2809).
-
-    The gateway then answers HTTP 409 `decision_loses_last_ground` and lists the
-    decisions in `decisions_needing_answer`. Ask the operator about each one:
-    - The decision still stands: send it in `acknowledge_standing`.
+    
+    If superseding would leave a standing decision with no other standing fact
+    ground, the gateway returns HTTP 409 `decision_loses_last_ground` and lists
+    those decisions in `decisions_needing_answer`. Ask the operator about each one:
+    - The decision still stands: send it again in `acknowledge_standing`.
     - A new fact supports or reverses it: save the new fact first without
       "supersedes", then `save_retrospective` grounded on it as "NEW_ID:based_on",
       then call this tool with by=NEW_ID.
     If the decision already has another standing based-on fact, you can correct in
     one call: `save_artifact` with "supersedes" in metadata_json.
-
+    
     HTTP 403 `decision_not_visible` is not a role refusal: you may not read that
-    decision. Remove its id and ask the operator.
-
+    decision. Remove its id from `acknowledge_standing` and ask the operator.
+    A fact that is already superseded gives HTTP 409 `fact_already_superseded`.
+    
     Returns JSON text, as the CLI does: `status`, `message` and the ids.
+    An error object keeps its other fields, such as `decisions_needing_answer`.
     A refusal or a transport failure returns the CLI's error object,
     {"status": "error", "message": ...}, with the gateway's `error` code.
     Needs a token that can write. A read-only token gets HTTP 403; do not retry.
@@ -1539,7 +1564,7 @@ async def supersede(
 async def review_hold(summary_id: RecordId, pg_id: RecordId) -> str:
     """Mark a stale-source warning as reviewed, when the change does not matter.
 
-    A summary made from a fact that was later superseded carries `stale_sources`.
+    A summary or insight made from a fact that was later superseded carries `stale_sources`.
     This call stops that warning for that summary and fact. A later supersession
     of another source still shows.
 
@@ -1600,7 +1625,10 @@ async def check_memory_health() -> str:
     of postgres, neo4j, embedder, reranker, llm_pool, rem_daemon, nrem_daemon,
     outbox and registry, with a `reason` when not ok. A stalled consolidation shows
     only in `dependencies.nrem_daemon` and does not degrade `status`. `warnings`
-    lists crossed limits as {key, limit, observed, unit}.
+    lists crossed limits as {key, limit, observed, unit}; `memory_telemetry` has
+    the number behind each one. `consolidation.stalled` means that eligible work has
+    not been folded; the `nrem_daemon` reason is `stalled:insight`,
+    `stalled:fact_consolidation` or both.
 
     HTTP 503 means one thing: the embedder or the reranker is down, so a save
     cannot make a vector. Its body is returned. All other faults give HTTP 200 with
@@ -1643,7 +1671,10 @@ async def memory_telemetry() -> str:
     (`failed` is always present), `postgres`, `neo4j`, `rem`, `nrem`, `registry`,
     `llm` and `clients`, plus consolidation, spine, breakdown and compliance
     totals, each with its limit. `generated_at` is when the payload was built (it is
-    cached briefly); `timestamp` is when it was served. Read-only. A refusal returns
+    cached briefly); `timestamp` is when it was served. `inference_busy` is busy, idle or unknown;
+    unknown is never reported as idle. `entity_graph` separates `orphan_entities`
+    (no edge) from `unmentioned_entities` (reached only by typed edges).
+    Read-only. A refusal returns
     the CLI's error object. Documentation/telemetry-contract.md lists every key.
     """
     try:
@@ -1687,6 +1718,10 @@ async def record_lineage(ref: str) -> str:
     record answers as a missing record.
 
     Returns, as JSON text, the same object the CLI's `lineage` prints.
+
+    The reply has the state of the record, its `applied`, `rem_reviewed` and
+    `consolidated` stamps, the summary or insight that it was folded into, and
+    `related`.
 
     This is a READ — GET /memory/status/{ref} makes no mutation, so it is on
     the gateway's read-role allowlist and a read-only agent token reaches it
@@ -1751,6 +1786,13 @@ async def graph_query(cypher: str) -> str:
     The gateway enforces read-only: CREATE, DELETE, DETACH DELETE, SET, MERGE,
     CALL, LOAD CSV and DROP are rejected there, not here — a client-side check
     would be advisory only. Write-Cypher is blocked for everyone.
+
+    A record node is returned marked `obsolete` when it is superseded or reversed.
+    If Neo4j rejects your Cypher, the gateway returns HTTP 400 `cypher_rejected`
+    with its message. Fix the query. Do not send the same query again. HTTP 500
+    `query failed` is a gateway or Neo4j fault; you may retry.
+
+
     """
     try:
         async with _async_client(CALL_TIMEOUT) as client:
