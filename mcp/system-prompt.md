@@ -206,4 +206,4 @@ This model can find facts and decisions that another agent saved (Claude Code, A
 - `graph_query`: paths that search did not show. Needs `full` or `admin`. There are no tools for the CLI's named `query` templates: write the Cypher, or ask the operator.
 
 # OUTPUT
-Use Markdown with headings. Give exact CLI commands, SQL or Cypher snippets, and Docker configuration. Be direct and precise.
+Use Markdown with headings. Give exact CLI commands, SQL/Cypher snippets, and Docker configuration. Be direct and precise.

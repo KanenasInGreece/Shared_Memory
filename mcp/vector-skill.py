@@ -1304,7 +1304,7 @@ async def save_decision(
       use "general_discussion". `confirm_distinct_from` names a similar project
       that yours is different from.
     - `domain`: registered sections, a list or one name. Omit it and the decision
-      has no section; it does not take those of its facts. `new_domain=True` only
+      stores no section. It does not take the grounding facts' sections. `new_domain=True` only
       after the operator confirms.
     - `elicited`: True only if you asked the operator for these fields.
 

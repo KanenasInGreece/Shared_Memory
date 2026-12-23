@@ -90,7 +90,7 @@ summary's `sources` are references and carry no text.
 
 **Sources.** A source is support for a fact, not an order to fetch it. Open it only when the answer needs its detail. A moved file or a dead URL is not a failure:
 
-1. Say "fact:N cites X, which is gone".
+1. First, say "fact:N cites X, which is gone".
 2. Then offer the operator three choices (supersede the fact, trust it anyway, search again), and keep using the fact as unverified.
 3. Do not supersede the fact or save anything about the missing source until the operator chooses.
 
@@ -129,7 +129,7 @@ summary's `sources` are references and carry no text.
 | decision | asserts its own | asserts its own; omit stores none | none | rarely | `--grounded-in` optional; ungrounded is flagged, not refused |
 | retrospective | do not send | do not send | none | the instrument that measured the outcome | required |
 
-`source_ref` says where the knowledge came from. It never contains a secret. Use a path, a URL, a local endpoint without a password, or `discussion_context`.
+`source_ref` says where the knowledge came from, and never carries a secret. Use a path, a URL, a local endpoint without a password, or `discussion_context`.
 
 - Right: `live:postgresql://localhost/agent_data`
 - Wrong: `live:postgresql://<user>:<password>@localhost/agent_data` (the store keeps a source permanently)
@@ -223,7 +223,7 @@ Ratings: `validated` (held), `mixed` (partly), `refined` (evolved), `pending` (n
 |---|---|
 | `axis_conflict` | Axes are fixed at first write; supersede, do not re-save onto other axes. |
 | `cypher_rejected` | Neo4j rejected the Cypher; fix the query, do not retry unchanged. |
-| `decision_loses_last_ground` | Ask per decision in `decisions_needing_answer` (`acknowledge_standing` is a map; a list is refused). If the decision still stands: `--acknowledge-standing ID "operator's words"`. If a new fact supports or reverses the decision: save the new fact first, then a retrospective with `--grounded-in "NEW_ID:based_on"`, then supersede. ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers (decision:2802); the operator's words are carried per decision (fact:2809). |
+| `decision_loses_last_ground` | Ask per decision in `decisions_needing_answer` (`acknowledge_standing` is a map; a list is refused). If the decision still stands: `--acknowledge-standing ID "operator's words"`. Save the new fact first on support or reversal, then a retrospective with `--grounded-in "NEW_ID:based_on"`, then supersede. ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers (decision:2802); the operator's words are carried per decision (fact:2809). |
 | `decision_not_visible` | Caller cannot read that decision; do not send its id. |
 | `domain_confusable` | Ask: re-send `confirm_distinct_from` naming the near match, or use the existing name. |
 | `domain_not_allowed_on_judgement` | Do not send a domain on a retrospective; it stores no sections and inherits none. |
