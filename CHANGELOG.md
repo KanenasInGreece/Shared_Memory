@@ -7,17 +7,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.21] - 2026-12-23
+
+The gateway API does not change: `API_VERSION` stays 7. This release shortens and reorganises the text that agents read, updates the MCP server, and gives the Neo4j and PostgreSQL containers safer settings.
+
+### Added
+
+- The MCP `save_retrospective` tool accepts `source_ref`, which says what measured the outcome. The CLI already had it as `--source-ref`.
+- The MCP server now tells an MCP host what the memory store is and when to use it.
+
 ### Changed
 
-- `SKILL.md` and the three MCP save tools now ask agents to write new records in Simplified Technical English. The gateway does not refuse a record for its wording.
-- `SKILL.md`, `USAGE.md`, the MCP tool descriptions, `mcp/README.md` and the LM Studio system prompt are rewritten in simpler English. Commands and refusal codes are unchanged.
+- The MCP `save_retrospective` tool now lists `grounded_in` as a required argument, because the gateway already refuses a retrospective without it.
 - `SKILL.md` is shorter and is organised around worked examples: find, save, ask the operator, common mistakes, and refusal codes. The description of each reply field moved to `USAGE.md`.
-- The MCP server now tells a host what the store is and when to use it, and the save tool describes `source_ref` and `entities`.
-- The LM Studio system prompt is much shorter and the MCP tool descriptions are a little shorter. No tool behaviour changes.
-- The shipped Neo4j and PostgreSQL containers get more time to stop (120 and 60 seconds) and keep at most five 20 MB log files each.
+- `SKILL.md`, `USAGE.md`, the MCP tool descriptions, `mcp/README.md` and the LM Studio system prompt are rewritten in simpler English. Commands and refusal codes are unchanged.
+- The LM Studio system prompt is much shorter and the MCP tool descriptions are a little shorter.
+- `SKILL.md` and the three MCP save tools now ask agents to write new records in Simplified Technical English. The gateway does not refuse a record for its wording.
+- The shipped Neo4j and PostgreSQL containers get more time to stop (120 seconds for Neo4j and 60 seconds for PostgreSQL). Each container now keeps at most five 20 MB log files.
 - PostgreSQL gets 256 MB for index builds, with matching shared memory.
-- Neo4j's initial heap now follows its maximum, and Neo4j exits when it runs out of memory so that Docker restarts it.
-- An installed host picks these up when its operator recreates the two containers, after a backup, with `docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env up -d -t 120 neo4j postgres`. The `-t 120` gives the old containers time to stop, and `reconcile_stack.sh` does not apply these settings by itself.
+- Neo4j's initial heap size now matches its maximum, and Neo4j exits when it runs out of memory so Docker restarts it.
+- Existing installations do not get the new container settings from `reconcile_stack.sh`. Back up your data, then recreate both containers with `docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env up -d -t 120 neo4j postgres`. The `-t 120` option gives the old containers time to stop.
+
+### Security
+
+- Security dependencies were reviewed.
 
 ## [1.2.20] - 2026-12-22
 

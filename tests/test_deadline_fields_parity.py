@@ -203,7 +203,7 @@ def test_invalid_rating_is_refused_before_any_network_call(clients, gateway, mon
             monkeypatch.setattr(client, "_gateway_capability", boom)
         bridge, mcp = clients
         assert (await bridge.save_retrospective_artifact(1, "great", "n"))["status"] == "error"
-        assert json.loads(await mcp.save_retrospective(1, "great", "n", "a"))["status"] == "error"
+        assert json.loads(await mcp.save_retrospective(1, "great", "n", "a", "4"))["status"] == "error"
 
     asyncio.run(run())
     assert gateway == []

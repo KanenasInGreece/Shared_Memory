@@ -189,11 +189,11 @@ Branch on the `error` field. Read `message` and follow it. Do not retry unchange
 Run `doctor`. If `compat` is not `ok`, run `bash <skill-dir>/scripts/update_skill.sh`. Until then `search` is safe, and you do not save. `doctor` compares the `api_version` of the client and the gateway. An anonymous `/health` reply, then a `--version` reply:
 
 ```json
-{"status":"ok","version":"1.2.20","api_version":7}
+{"status":"ok","version":"1.2.21","api_version":7}
 ```
 
 ```json
-{"version": "1.2.20", "api_version": 7, "tool": "shared-memory-framework"}
+{"version": "1.2.21", "api_version": 7, "tool": "shared-memory-framework"}
 ```
 
 ## Load when needed
