@@ -192,7 +192,7 @@ If a save reply contains `WARNING: Consolidation daemon not running`, ask the op
 
 A summary or insight can have `stale_sources: [{old, superseded_by}]`. `old` is a fact, decision or retrospective that was superseded, so part of the text can be stale. Read the successor before you rely on it. A null successor means that the source was retracted. An insight can also have `retired_summaries`; read the successor, or run `record_lineage("summary:Y")`.
 
-- **`supersede`** retracts a wrong or old fact. ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers. Send the operator's words for each decision. On `decision_loses_last_ground`: if a new fact supports or reverses the decision, save the new fact first, then a retrospective grounded on it as `NEW_ID:based_on`, then supersede. A 403 `decision_not_visible` means that you cannot read that decision. The tool description gives all the steps.
+- **`supersede`** retracts a wrong or old fact. ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers. The operator's words are carried per decision (decision:2802, fact:2809). On `decision_loses_last_ground`, the decisions are listed in `decisions_needing_answer`: if a new fact supports or reverses the decision, save the new fact first, then a retrospective grounded on it as `NEW_ID:based_on`, then supersede. A 403 `decision_not_visible` means that you cannot read that decision. The tool description gives all the steps.
 - **`review_hold`** stops a `stale_sources` warning that does not matter.
 
 ## Cross-agent knowledge flow
