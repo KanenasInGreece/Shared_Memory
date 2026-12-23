@@ -60,3 +60,20 @@ def test_system_prompt_shows_a_call_for_every_connector_tool():
     assert not missing, (
         f"system-prompt.md names but does not show a call for: {missing}"
     )
+
+
+def test_server_instructions_carry_the_skill_descriptions_triggers():
+    """An MCP host never loads SKILL.md, so the hook has to travel as server instructions."""
+    import os
+    import re
+
+    root = os.path.join(os.path.dirname(__file__), "..")
+    with open(os.path.join(root, "shared-memory", "SKILL.md"), encoding="utf-8") as fh:
+        description = re.search(r"^description: (.*)$", fh.read(), re.M).group(1)
+    with open(os.path.join(root, "mcp", "vector-skill.py"), encoding="utf-8") as fh:
+        source = fh.read()
+    block = source.split("_INSTRUCTIONS = (", 1)[1].split("\n)\n", 1)[0]
+    instructions = "".join(eval(f"({block})"))
+    for phrase in re.findall(r'"([^"]+)"', description):
+        assert f'"{phrase}"' in instructions, phrase
+    assert "instructions=_INSTRUCTIONS" in source
