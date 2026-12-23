@@ -1476,6 +1476,7 @@ async def save_retrospective(
     date: str = "",
     grounded_in: str = "",
     elicited: bool = False,
+    source_ref: str = "",
 ) -> str:
     """Record the outcome of a decision. Use it after the decision was acted on.
 
@@ -1486,7 +1487,7 @@ async def save_retrospective(
     Cite other records as fact:N, decision:N or retrospective:N.
 
     Required: pg_id (of the decision), rating, notes, grounded_in, source.
-    Optional: date, elicited. Ask the operator for the rating and for the
+    Optional: source_ref, date, elicited. Ask the operator for the rating and for the
     facts in grounded_in. Give bare ids: "fact:41" is dropped without an error.
     An authenticated gateway replaces `source` with the agent of your token.
     - `rating`: validated, mixed, refined, pending or reversed. `reversed`
@@ -1496,6 +1497,9 @@ async def save_retrospective(
     - `grounded_in`: the facts that measured the outcome, "pgid[:role],pgid", the
       same form as in `save_decision`. A retrospective has no entities and no
       sections of its own, so these facts carry its topics.
+    - `source_ref`: what measured this outcome: the test you ran again, the live
+      reading or the URL. It is not where a fact's knowledge came from, and it
+      never carries a secret.
     - `date`: ISO, default today. `elicited`: True only if you asked the operator.
 
     A decision can have several retrospectives. The newest is its current verdict.
@@ -1537,6 +1541,8 @@ async def save_retrospective(
         payload["grounded_in"] = gi
     if grounded_roles:
         payload["grounded_roles"] = grounded_roles
+    if source_ref:
+        payload["source_ref"] = source_ref
     if elicited:
         payload["elicited"] = True
     # Send the same wait as the save path; the gateway answers 503

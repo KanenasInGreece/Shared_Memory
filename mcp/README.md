@@ -79,10 +79,9 @@ Where the MCP server differs from the CLI, on purpose:
    `{"warnings": [...], "results": [...]}`, because an MCP host does not show the model the server's stderr.
 2. `check_memory_health` returns the gateway's `/health` body plus `role` and `client` (the CLI's `doctor` prints a smaller summary).
 3. A fact save needs a `project`, since there is no working directory to derive one from.
-4. `save_retrospective` has no `source_ref` argument.
-5. The 401 text names where the MCP token lives.
-6. A blank search query is refused before any call.
-7. The default `agent_id` is `vector_skill` (the CLI's is `memory_bridge`).
+4. The 401 text names where the MCP token lives.
+5. A blank search query is refused before any call.
+6. The default `agent_id` is `vector_skill` (the CLI's is `memory_bridge`).
 
 **It connects the way the CLI does.** `COORDINATOR_UDS` names the Unix socket of the gateway.
 

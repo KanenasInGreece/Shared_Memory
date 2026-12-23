@@ -191,6 +191,14 @@ _CASES = {
             pg_id=5, rating=" Validated ", notes="N", source="src", date="2026-01-02",
             grounded_in="7:based_on,8", elicited=True),
     ),
+    "save_retrospective_source_ref": (
+        ["save_retrospective", "--pg-id", "5", "--rating", "mixed", "--notes", "N",
+         "--date", "2026-01-02", "--source", "src", "--grounded-in", "7",
+         "--source-ref", "tests/test_locks.py"],
+        lambda: vs.save_retrospective(
+            pg_id=5, rating="mixed", notes="N", source="src", date="2026-01-02",
+            grounded_in="7", source_ref="tests/test_locks.py"),
+    ),
     "supersede": (
         ["supersede", "--pg-id", "7", "--by", "8",
          "--acknowledge-standing", "5", "  still stands  "],
@@ -217,8 +225,7 @@ async def test_p1b_the_five_write_tools_post_the_body_the_cli_posts(
         case, gateway, monkeypatch, capsys):
     """Differences left on purpose: none of the bodies above. (Not compared: the
     CLI derives a project from the working directory when none is given, and
-    MCP requires one instead; the CLI's retrospective can carry --source-ref,
-    which the MCP tool has no argument for. Neither is an input here.)"""
+    MCP requires one instead. That is not an input here.)"""
     argv, call = _CASES[case]
     gw = gateway({})
     await _cli(monkeypatch, capsys, *argv)

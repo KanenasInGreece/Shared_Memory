@@ -170,7 +170,7 @@ A retrospective without `grounded_in` states an outcome that nothing measured.
   finding with no project.
 
 - **Decisions:** use `save_decision` for a choice about architecture or process. Keep the returned `pg_id` for the retrospective.
-- **Retrospectives:** use `save_retrospective` when a decision has been in use long enough to judge. `rating` is an outcome state, not a grade: `validated` (held), `mixed` (partly), `refined` (changed), `pending` (not yet judged), `reversed` (withdrawn). Put the detail and the measurement in `notes`.
+- **Retrospectives:** use `save_retrospective` when a decision has been in use long enough to judge. `rating` is an outcome state, not a grade: `validated` (held), `mixed` (partly), `refined` (changed), `pending` (not yet judged), `reversed` (withdrawn). Put the detail and the measurement in `notes`. Put what measured it (the test, the reading, the URL) in `source_ref`.
 
 ## Authentication (v0.3.5)
 

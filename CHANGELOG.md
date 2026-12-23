@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The MCP `save_retrospective` tool accepts `source_ref`, which says what measured the outcome. The CLI already had it as `--source-ref`.
+
 ### Changed
 
 - `SKILL.md` and the three MCP save tools now ask agents to write new records in Simplified Technical English. The gateway does not refuse a record for its wording.
