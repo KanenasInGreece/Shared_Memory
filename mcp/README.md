@@ -14,8 +14,8 @@ runs a daemon, opens a database, or holds server credentials.
 
 ⛔ **`mcp.json` is never copied into an install.** It has `YOUR_*` placeholders and a
 `/path/to/your/...` repository path. In a live install it looks like configuration, but it is not.
-A host that read it would try to sign in with the literal string `YOUR_LM_STUDIO_AGENT_TOKEN`.
-Copy its block into the configuration file of your host instead.
+A host that read it would try to authenticate with the literal string `YOUR_LM_STUDIO_AGENT_TOKEN`.
+Adapt its block for the configuration file of your host, and replace the placeholders.
 
 ⚠ **The two rule files are not interchangeable, and no rule is in only one of them.**
 `CONSTITUTION_SNIPPET_MCP.md` is for an agent that has a constitution file. `system-prompt.md` is
@@ -40,8 +40,7 @@ checks. `system-prompt.md` forbids one, and the template has none.
 **You can deploy it on a client, like the CLI skill.** On the gateway machine, install it in a
 **walled directory**. Register that directory in `AGENT_INSTALLS` with kind `mcp`, and
 `sync_skills.sh` keeps it current. Do not point the host at this checkout. On another machine,
-copy the same three files by hand. The connector needs the file, a token, and a route to the
-gateway (direct, or through a tunnel or VPN).
+copy the same three files by hand. The connector needs only `vector-skill.py`, a token, and a route to the gateway (direct, or through a tunnel or VPN).
 
 Any MCP host that can start a stdio server and set environment variables can use it. This includes
 an **agent** host (opencode) and an **LLM server** (LM Studio, README §21). They differ only in
@@ -64,7 +63,7 @@ Record lifecycle: `supersede`, `review_hold`.
 instructions. A crafted document can contaminate `community_summaries`. It then stays as trusted
 context for all agents on this workstation.
 
-**The replies are the replies of the CLI.** Each tool returns, as JSON text, the object that the
+**The replies match the CLI.** Each tool returns, as JSON text, the object that the
 CLI prints for the same command:
 
 - On success, the reply of the gateway.
@@ -109,7 +108,7 @@ The full client contract — every field, refusal and the reasoning behind each 
 
 ## How it authenticates — where the token lives
 
-The connector signs in as **one agent** with its own `AGENT_TOKEN`. You mint the token on the
+The connector authenticates as **one agent** with its own `AGENT_TOKEN`. You mint the token on the
 gateway host. There are three ways to supply it, in the order of preference:
 
 1. **`VECTOR_SKILL_ENV`** (recommended; the walled install uses it). It is the path to the `.env`
@@ -220,17 +219,18 @@ Finally, **apply the rules and restart both processes**:
   the model.
 - **Restart the MCP host completely.** An MCP server reads its environment once, when it starts.
 - ⚠ **Restart the GATEWAY too. People forget this one.** The gateway loads the new digest only
-  when it restarts. Until then it keeps the old digest, and the new token is in the `.env`. An
+  when it restarts. Until then, the running gateway
+  keeps the old digest while the client `.env` holds the new token. An
   install that is reported as done without `systemctl --user restart hive-mind-gateway.service`
   gives a **401 in the next session**.
 - Then call `check_memory_health`. It checks the gateway, both models and the token in one call.
-  It is an MCP tool call, so the host must run. At delivery time, `sync_skills.sh` does the part
-  that needs no token: it compiles the connector copy and compares the `api_version` of the
-  gateway `/health` with the version of the connector.
+  It is an MCP tool call, so the host must run. At delivery time, `sync_skills.sh` runs the checks that need no token.
+  It byte-compiles the connector copy and compares the `api_version` from the gateway `/health`
+  with the `api_version` of the connector.
 
 ## Setup on ANOTHER machine
 
-A host that is not the gateway machine is remote. Nothing here can write a token to it.
+An MCP host that is not on the gateway machine is remote. Nothing here can write a token to it.
 
 1. Copy the three delivered files to that machine by hand.
 2. An **operator** mints the token and takes it there (`--remint <agent> --reveal <agent>`, in the
