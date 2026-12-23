@@ -208,12 +208,15 @@ logger = logging.getLogger("RAG_Orchestrator")
 
 # The MCP counterpart of the skill's description: what the store is and when to use it.
 _INSTRUCTIONS = (
-    "The team's permanent memory of facts, decisions and their outcomes, shared by all "
-    "agents across sessions. Use it when a question or action has a history (\"did we "
-    "try\", \"why did we\", \"what did we decide\", \"is this still true\", a fact:N or "
-    "decision:N), and when a result or choice is worth keeping, the user says \"remember "
-    "this\", or work is handed off. Search it before answering from chat or local notes. "
-    "It is not for what the current code does."
+    "The team's permanent memory of facts, decisions and retrospectives across sessions. "
+    "Use before every memory search, status or lineage check; before answering about "
+    "prior work, a past decision (\"what did we decide\", \"why did we\"), whether "
+    "something was tested, tried, rejected or done (\"did we try\"), \"is this still "
+    "true\", or a fact:N, decision:N, retrospective:N or summary:N; and when saving a "
+    "result, decision or outcome, when the user says \"remember this\", or at handoff. "
+    "Search this store first; never answer those from chat or local notes. Not for "
+    "reading or editing current files, running code or tests, web research, git history, "
+    "or what the code does now."
 )
 mcp = FastMCP("Local_RAG_Orchestrator", instructions=_INSTRUCTIONS)
 
@@ -1046,9 +1049,14 @@ async def hybrid_search_and_rerank(query: str = "", limit: int = 5, project: str
        `record_lineage` with the hit's ref (`summary:N` or `insight:N`) and read
        `sources`. Never pass a bare `source_pg_ids` number to `record_lineage`.
 
-    A record's source is support, not an order to fetch it. If it is gone, say
+    If an index or a handoff still shows a superseded id, rewrite the index
+    line to the current id. Do not call record_lineage on a keyword-fallback row.
+
+    A record's source is support, not an order to fetch it. Open it only when
+    the answer needs its detail. If it is gone, say
     "fact:N cites X, which is gone", keep using the fact as unverified, and
-    let the operator choose: supersede, trust it anyway, or search again.
+    offer the operator three choices: supersede, trust it anyway, or search again.
+    Do not supersede the fact or save anything about the source until they choose.
 
     The wait is sized from the gateway's published backend capability. Set
     SEARCH_TIMEOUT_S (env) to override it.
@@ -1183,7 +1191,13 @@ async def save_artifact(content: str, metadata_json: str = "{}") -> str:
     (`domain_not_allowed_on_judgement`). Facts and decisions state their own project
     and sections. `belonging` is derived on read only.
 
-    Saving identical content again reuses the existing record. The save needs the
+    Cite other records in the content as fact:N, decision:N or retrospective:N.
+    Saving identical content again reuses the existing record. The same content
+    with another project or section gives `axis_conflict`: supersede instead.
+    `entity_reserved` means a schema word or a project name: remove it.
+    `project_confusable`, `domain_confusable` and `entity_confusable`: ask, then
+    use the existing name or send "confirm_distinct_from". With "supersedes",
+    `decision_loses_last_ground` can follow: see `supersede`. The save needs the
     embedder (503 if it is down).
 
     Returns JSON text, the same object as the CLI: `status`, `pg_id`, `neo4j`,
@@ -1322,7 +1336,9 @@ async def save_decision(
     or fewer (20 in an instruction). Use one term for one thing. Keep quotes,
     commands, numbers and error text exact. Do not drop evidence to be brief.
 
-    Required: title, decided_by, project, rationale, source (the loaded model).
+    Required: title, decided_by, project, rationale, source.
+    An authenticated gateway replaces `source` with the agent of your token.
+    Put the model in `assisted_by`.
     Optional: assisted_by (comma-separated), confidence, alternatives, grounded_in,
     domain, new_project, new_domain, confirm_distinct_from, elicited.
 
@@ -1332,13 +1348,16 @@ async def save_decision(
       `decided_by_claimed`; over TCP your text is stored as written.
     - `rationale`: give the conditions under which the decision holds, and why you
       rejected each alternative. Write "conditions: none" if there are none.
-      Good: "Users send scans up to 15 MB. We cap at 20 MB, not unlimited,
-      because the disk is small. We accept that video uploads fail."
+      Good: "Users send scans up to 15 MB. We cap at 20 MB. No cap fills the
+      small disk. A cap in the application still receives the whole file. We
+      accept that video uploads fail. Conditions: scans stay under 20 MB."
     - `alternatives`: a list, one entry for each option. Entries are never split,
       so they can contain commas. One string means one alternative.
     - `grounded_in`: the facts the decision rests on, as "pgid[:role],pgid". The
       role is based_on, considered, rejected, under_conditions or informed_by. A bare id takes the default for the kind of
-      that fact. A
+      that fact. Give bare ids:
+      "fact:41" is dropped without an error. A decision without grounding is
+      accepted and flagged. A
       decision has no entities of its own and gets its topics from these facts.
       Without them it does not join any theme.
       The gateway refuses entities on a decision or retrospective with
@@ -1450,16 +1469,17 @@ async def save_retrospective(
     or fewer (20 in an instruction). Use one term for one thing. Keep quotes,
     commands, numbers and error text exact. Do not drop evidence to be brief.
 
-    Required: pg_id (of the decision), rating, notes, source.
-    Optional: grounded_in, date, elicited.
+    Required: pg_id (of the decision), rating, notes, grounded_in, source.
+    Optional: date, elicited. Ask the operator for the rating and for the
+    facts in grounded_in. Give bare ids: "fact:41" is dropped without an error.
+    An authenticated gateway replaces `source` with the agent of your token.
     - `rating`: validated, mixed, refined, pending or reversed. `reversed`
       supersedes the decision. Put the nuance in `notes`. Confirm the rating with the operator.
       Good notes state the measurement: "30 days, 1,204 uploads, none refused
       below 20 MB." Weak notes ("it works") cannot be checked later.
     - `grounded_in`: the facts that measured the outcome, "pgid[:role],pgid", the
       same form as in `save_decision`. A retrospective has no entities and no
-      sections of its own, so these facts carry its topics
-      (without them, the topics of the decision).
+      sections of its own, so these facts carry its topics.
     - `date`: ISO, default today. `elicited`: True only if you asked the operator.
 
     A decision can have several retrospectives. The newest is its current verdict.
@@ -1658,8 +1678,8 @@ async def check_memory_health() -> str:
     not been folded; the `nrem_daemon` reason is `stalled:insight`,
     `stalled:fact_consolidation` or both.
 
-    HTTP 503 means one thing: the embedder or the reranker is down, so a save
-    cannot make a vector. Its body is returned. All other faults give HTTP 200 with
+    HTTP 503 means that the embedder or the reranker is down. Without the
+    embedder, a save cannot make a vector. Its body is returned. All other faults give HTTP 200 with
     the value in the body.
 
     Without AGENT_TOKEN the reply has only status, version and api_version.
@@ -1694,6 +1714,9 @@ async def memory_telemetry() -> str:
     """Get operating numbers from the gateway (GET /memory/telemetry), as JSON text.
     Use this to see how bad a problem is; use `check_memory_health` to see whether
     the system is usable.
+
+    An `unavailable` block means that one probe failed. The other blocks can be
+    valid.
 
     It has counters, gauges and percentiles for `encoders`, `gateway`, `outbox`
     (`failed` is always present), `postgres`, `neo4j`, `rem`, `nrem`, `registry`,

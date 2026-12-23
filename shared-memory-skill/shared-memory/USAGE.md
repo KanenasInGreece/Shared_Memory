@@ -82,7 +82,7 @@ save_retrospective --pg-id 42 --rating validated --notes "No deadlocks in the so
 | `under_conditions` | The choice holds only under this |
 | `informed_by` | Soft input |
 
-A bare `601` becomes `based_on`. If the `fact_kind` of that fact is `discussion`, it becomes `informed_by`. Name the role when the operator gives one. The gateway refuses a retrospective without `--grounded-in`.
+A bare `601` becomes `based_on`. If the `fact_kind` of that fact is `discussion`, it becomes `informed_by`. Name the role when the operator gives one. The gateway refuses a retrospective without `--grounded-in`. It accepts a decision without it, and flags that decision. A full `/health` reply with `"auth_required": false` means that authentication is off.
 
 ```
 --alternatives "one global lock" --alternatives "no lock, retry on conflict"
@@ -126,7 +126,7 @@ save_decision --title "…" --decided-by "<operator name>" --rationale "…" --n
 ```
 
 - `project_spelling_variant`: save with the registered spelling.
-- `project_confusable`: name the neighbour in `--distinct-from`.
+- `project_confusable`: name the neighbour in `--distinct-from` (`save_decision`) or in `confirm_distinct_from` (`save` metadata).
 - `project_unnameable`: use a letter or a digit.
 
 ```
@@ -212,7 +212,7 @@ lineage 816
 save "Lock acquisition sorts names first." '{"source":"agent-x","entities":["LockOrder"]}' --supersedes 42
 supersede --pg-id 42 --by 43
 review-hold --summary-id 12 --pg-id 42
-save_retrospective --pg-id 42 --rating reversed --notes "The global lock won." --grounded-in "601"
+save_retrospective --pg-id 60 --rating reversed --notes "The global lock won." --grounded-in "601"
 ```
 
 `--supersedes` and `supersede` refuse a decision or a retrospective. A new retrospective on the same `--pg-id` is the live verdict.
@@ -243,7 +243,7 @@ status
 doctor
 ```
 
-`status` reads `/health`, then `GET /memory/telemetry`. `doctor` exits with a non-zero code when the client and the gateway do not agree. An anonymous `/health` gives `status`, `version` and `api_version`. To see which backend is down, you need a bearer token. HTTP 503 from `/health` means that a save cannot make an embedding.
+`status` reads `/health`, then `GET /memory/telemetry`. `doctor` exits with a non-zero code when the client and the gateway do not agree. An anonymous `/health` gives `status`, `version` and `api_version`. To see which backend is down, you need a bearer token. HTTP 503 from `/health` means that the embedder or the reranker is down. Without the embedder, a save cannot make a vector.
 
 `consolidation.stalled: true` means that at least one cycle type is stalled. `stalled_types` names the stalled types. `eligible_clusters: 0` on `GET /memory/telemetry` means idle. `backend_capability` can keep the numbers of the previous encoder: check `probed_at`. `Documentation/telemetry-contract.md` lists the fields. Do not paste it into a prompt.
 
