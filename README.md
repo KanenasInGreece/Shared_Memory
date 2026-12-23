@@ -6,13 +6,9 @@ Coding agents already have good local memory. Markdown files, project notes and 
 documentation work well, as long as the knowledge stays inside that project.
 
 But when I opened the same agent in a different repository, it could not use one of its own
-architectural insights from the previous project. The model had not forgotten it. Its memory
-was tied to the old workspace.
+architectural insights from the previous project. The model had not forgotten it; its memory was simply tied to the old workspace.
 
-That problem led me to build Shared Memory. It does not share conversations. It shares
-Architectural Decision Records (ADRs) together with their provenance, so that important
-engineering knowledge lives longer than one project. That knowledge is then available in other
-projects, and also to other agents and other models.
+That problem led me to build Shared Memory. Instead of sharing conversations, it shares Architectural Decision Records (ADRs) with their provenance, so important engineering knowledge outlives any single project. As a result, that knowledge becomes available across other projects, and across different agents and models.
 
 It does not replace the local memory of an agent. It is organizational memory: the ADR shelf of
 your engineering practice, with a lifecycle.
@@ -26,8 +22,7 @@ Without this, after six months you have three statements that disagree, and you 
 which one is true now.
 
 The second is an honest division of work with the language model. The ADR records need no LLM.
-Decisions, evidence, provenance and supersession are exact bookkeeping, and the system does
-them the same way each time. The system uses a model only where the model **earns its keep**:
+Recording decisions, evidence, provenance and supersession is exact bookkeeping, and the system does it the same way every time. The system uses a model only where the model **earns its keep**:
 
 - to compress the facts of one section into an index card that costs a fraction of the tokens
   to read;
@@ -48,9 +43,7 @@ their life:
   longer returns it. The system refreshes the indexes and examines the distilled insights
   against the new evidence. When you reverse a decision, the system retires the summaries and
   insights that include it.
-- **Provenance for everything.** Each record states who decided, which AI helped, on what
-  evidence, under what conditions, and whether it was right. When you set up agent tokens, the
-  server verifies which agent writes. The client cannot claim another name.
+- **Provenance for everything.** The memory tracks who decided, which AI helped, on what evidence, under what conditions, and whether the decision held. When you set up agent tokens, the server verifies the identity of each agent. The client cannot claim another name.
 - **Two front doors, one memory.** Coding agents use a portable skill: a small folder of files
   and a token, which you can install in any agent on any machine. MCP hosts (LM Studio, or a
   coding agent that speaks MCP) use a connector. Both are full clients of the same gateway, with
@@ -63,9 +56,7 @@ their life:
 
 ### One agent's answer
 
-The list above is what we claim. Here is the view from the other side. We connected a Codex
-test session to a live deployment. Then we asked it what it got that the repository, the README
-and the changelog could not give it, although all three are long:
+The list above is what we claim. Here is the view from the other side: we connected a Codex test session to a live deployment and asked what it gained that our detailed repository, README and changelog could not give it:
 
 > Not raw technical capability — the repository could eventually disclose much of it. What I
 > gained was the decision-bearing, cross-cutting history that would be expensive or impossible
@@ -83,8 +74,7 @@ and the changelog could not give it, although all three are long:
 
 ![The Codex session's answer, verbatim](assets/codex-session-answer.png)
 
-This document explains the concepts and tells you how to run the system. The code explains the
-mechanism, and [§24](#24-where-the-mechanism-lives) tells you where to find it. Everything
+This document explains the concepts and tells you how to run the system. The mechanism, which is the code, is documented where it lives, and [§24](#24-where-the-mechanism-lives) tells you where to find it. Everything
 between here and there is for you, the person who decides whether to use it, and how.
 
 ## 3. Quick Start
@@ -181,8 +171,7 @@ costs the host nothing more than a Python process.
 memory with the physical RAM. With the shipped 2 GB heap and 2 GB page cache it refuses to start
 below about 4 GB, and the working set of the CPU setup is about 6 GB. We measured this: a virtual
 machine restarted with 8 GB passed the full install check with the default settings. Memory use
-peaked at 5.0 GB while saves ran, and the smaller caches made search slower, about 7 to 12
-seconds.
+peaked at 5.0 GB while saves ran, and the smaller caches slowed search from about 7 seconds to about 12 seconds.
 
 8 GB does *not* give you search under heavy load. In one overnight run we loaded data in bulk,
 ran the full dreaming cycle up to an insight, and then sent many queries. The cache of the
@@ -226,7 +215,7 @@ path and nothing else. It refuses any path that it cannot map. It has four setti
 it, and restart the gateway.
 
 The shim listens on the loopback address on purpose. No encoder in this stack asks for a
-password, so a wider address would expose an open reranking service on every network of the host.
+password, so binding to all interfaces would expose an open reranking service on every network of the host.
 
 Two rules apply on any hardware. **One vLLM process serves one model**, so a pair of encoders
 needs two processes. vLLM also needs **Hugging Face weights, not GGUF**: `BAAI/bge-m3` (4.3 GB)
@@ -429,10 +418,9 @@ CPU, and embeds on d9400 take 0.06–0.38 s.
 
 **Software you need:**
 
-- Docker and Docker Compose v2, installed with
-  [the instructions of Docker](https://docs.docker.com/engine/install/);
+- Docker and Docker Compose v2, installed with [Docker's instructions](https://docs.docker.com/engine/install/);
 - [`uv`](https://docs.astral.sh/uv/), installed with
-  [the instructions of Astral](https://docs.astral.sh/uv/getting-started/installation/). We
+  [Astral's instructions](https://docs.astral.sh/uv/getting-started/installation/). We
   recommend it, and every command here uses it. You can use Python 3.11 or later with `pip`
   instead;
 - a server for your reasoning LLM on `:5000` (LM Studio, `llama-server` or any OpenAI-compatible
@@ -517,7 +505,7 @@ running system: `install_framework.sh`, `preflight.sh`, `init_db.sh`, `bootstrap
    > **Keep one embedding model.** Every vector in the system must come from the same model,
    > through the same gateway (`:8888`). This applies to vectors that any agent saves and to
    > vectors that the daemons create again. A distance between vectors from two different models
-   > has no meaning. The default schema uses BGE-M3 with 1024 dimensions.
+   > has no meaning. The default schema uses BGE-M3 with 1024 dimensions. The number of dimensions does not matter; consistency does.
 
 5. **Install the skill in your agent.** The skill is a small client. Copy every file that
    `shared-memory-skill/shared-memory/MANIFEST.txt` lists into the skills folder of the agent.
@@ -606,7 +594,7 @@ proven.
 
 | Symptom | What is going on | What to do |
 |---|---|---|
-| **`preflight.sh` fails with "docker not found"** (Fedora, RHEL) | These distributions ship podman, and the helper scripts call the `docker` command. | Install Docker Engine and Compose v2 with the instructions of Docker (§14); preflight names the packages. We expect the `podman-docker` shim to work, but we have not run it from start to end. |
+| **`preflight.sh` fails with "docker not found"** (Fedora, RHEL) | These distributions ship podman, and the helper scripts call the `docker` command. | Install Docker Engine and Compose v2 with Docker's instructions (§14); preflight names the packages. We expect the `podman-docker` shim to work, but we have not run it from start to end. |
 | **The skill works for you but not for the agent.** It answers from memory or saves nothing, with no error | The upstream installer puts `uv` in `$HOME/.local/bin`. That folder is on the PATH only when your shell profile loads. An agent that starts a shell without a profile cannot see `uv`. This is normal for a correct install. | Link `uv` into the system PATH (`sudo ln -s "$(command -v uv)" /usr/local/bin/uv`), or set PATH in the configuration of that agent. Preflight warns you about this. |
 | **Neo4j restarts again and again: "/import is not accessible"** | The container runs as user 7474. That user cannot write to its mounted folders, or on a recent Fedora cannot even pass through a home directory with mode `0700` to reach them. | `install_framework.sh` sets the owner of `import` and `plugins` (the image fixes `data` and `logs` itself), and preflight checks them. To do it by hand: `sudo chown -R 7474:7474 $NEO4J_HOST_DIR/{data,logs,import,plugins}` (§14). |
 | **Neo4j restarts again and again: "neo4j/… is invalid"** | The password contains `/` (base64 output does). `NEO4J_AUTH=neo4j/<password>` cannot carry it. | Create a hex password (`openssl rand -hex 20`), update `.env` and create the container again. The installer refuses a Neo4j password that contains `/`, and any typed password of 8 characters or fewer. An **empty** answer depends on your case. On a **first install**, the script creates a strong hex password, never shows or logs it, and writes it to `shared-memory/.env` with mode 600. On an **overwrite** of an existing `.env`, it asks again, because Postgres and Neo4j already use the old password and a new one would lock you out of both. |
@@ -886,7 +874,7 @@ What you lose without a deliberate save is the reasoning around them.
 | Retrospectives — was it right, on what evidence | Health checks, status chatter |
 | Abandoned approaches and why they were dropped | Intermediate build artifacts |
 
-Each save must answer at least one of these: **Who? Why? What was rejected? Was it right?** A
+Each save should answer at least one of these: **Who? Why? What was rejected? Was it right?** A
 memory full of logs becomes summaries of logs. A memory of decisions becomes judgment.
 
 ---
@@ -906,11 +894,9 @@ sudo sysctl -p /etc/sysctl.d/90-inotify.conf
 
 Keep the `:z` endings on the compose volume mounts, because SELinux needs them.
 
-Fedora ships **podman**, not Docker, and the helper scripts call the `docker` command. Install
-Docker Engine and Compose v2 with the
-[instructions of Docker](https://docs.docker.com/engine/install/). That is what this project
-recommends. The repositories of Fedora also work, and the Main workstation runs them
-(`sudo dnf install moby-engine docker-compose` gives the `docker compose` v2 command; enable it with
+Fedora ships **podman**, not Docker, and the helper scripts call the `docker` command. Install Docker Engine and Compose v2 with [Docker's instructions](https://docs.docker.com/engine/install/). That is what this project
+recommends. Fedora's own packages also work, and the Main workstation runs them
+(`sudo dnf install moby-engine docker-compose` gives the `docker compose` v2 command; enable the Docker service with
 `sudo systemctl enable --now docker`, and add your user to the `docker` group).
 
 **We support podman in principle, but it needs more testing.** With the `podman-docker` shim, the
@@ -944,8 +930,7 @@ docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared
 docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env ps   # inference healthy, stores Up
 ```
 
-When a later release moves an image pin, `bash shared-memory/scripts/reconcile_stack.sh` shows
-the difference from what runs now and, if you say so, removes the difference. See
+When a later release moves an image pin, `bash shared-memory/scripts/reconcile_stack.sh` shows how the running containers differ from the compose file and, if you confirm, updates them to match. See
 [§16](#16-databases-initialise-verify-upgrade).
 
 Put your GGUF files where the compose file expects them, or change the mounts and the `-m` paths.
@@ -973,8 +958,7 @@ export AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' ~/.claude/skills/shared-memory/
 bash shared-memory/scripts/update_framework.sh          # --dry-run prints every step, runs nothing
 ```
 
-*(If you do not export `AGENT_TOKEN`, postflight check A1 fails and it skips A5 and A8, so the
-script exits with 1 after an update that otherwise worked. This is documented behaviour, but the
+*(If you do not export `AGENT_TOKEN`, postflight fails check A1 and skips A5 and A8. The script then exits with 1, although the update itself worked. This is documented behaviour, but the
 one command alone does not tell you that it will happen.)*
 
 `apply.py` is the Postgres half of the upgrade, and you should know it, because the database keeps
@@ -1001,18 +985,15 @@ ended with postflight passing on the test hosts and the Main workstation
 and on 2026-12-22 postflight checks A1–A5 and A9 passed on all three of our hosts.
 
 - **Update** (`update_framework.sh`) does these steps:
-  1. It takes a backup first. The backup pauses writes when you set an admin token, and runs while
-     the system works otherwise; the script tells you which.
+  1. It takes a backup first. The backup pauses writes when an admin token is set, and runs without pausing writes otherwise; the script tells you which.
   2. It gets the released code, applies the Postgres migrations and checks the Neo4j constraints
      again.
   3. It restarts the gateway and waits for the **new version**.
-  4. It copies every installed skill again.
+  4. It updates every installed skill.
   5. It ends with postflight. An update that has not passed postflight reports itself as
      *unverified* (exit code 1), not as done.
 
-  `--dry-run` prints every step and runs nothing. We ran it on a new virtual machine and on a
-  physical host, by an agent, from these instructions, and fixed the faults that appeared in later
-  versions. By design, the update does not move the containers. When a release moves an image pin,
+  `--dry-run` prints every step and runs nothing. An agent ran it from these instructions on a new virtual machine and on a physical host. Later versions fixed the faults that appeared. By design, the update does not move the containers. When a release moves an image pin,
   `reconcile_stack.sh` shows the difference and, if you say so, downloads the pinned images,
   creates the containers again and updates the pgvector extension. Then restart the gateway and
   remove the old images, as `OPERATE.md` describes.
@@ -1023,8 +1004,8 @@ and on 2026-12-22 postflight checks A1–A5 and A9 passed on all three of our ho
   - `data` also removes the containers, volumes, data folders and `.env`.
   - `all` also removes the model weights.
 
-  **The two levels that you cannot undo refuse to start unless a backup exists**, unless you give
-  `--no-backup` for a host that you intend to throw away. `--dry-run` also shows this refusal. No
+  **The two levels that you cannot undo refuse to start unless a backup exists or you pass
+  `--no-backup`** (for a host that you intend to throw away). `--dry-run` also shows this refusal. No
   level removes `~/.shared-memory` (the backups, the credential audit record and the capacity
   history belong to the host, not to the install) or the checkout. The script prints the command
   that removes the checkout, and you run it yourself.
@@ -1040,9 +1021,9 @@ These scripts can wait without a limit:
 - All of the scripts except `backfill_promote_grounded.py` wait for a Postgres connection without
   a limit. So if Postgres or the gateway accepts the connection and never answers, the script
   waits until you stop it.
-- To limit a Postgres connection, put `PGCONNECT_TIMEOUT=<seconds>` before the command. Over ssh,
-  write it inside the remote command. Ctrl-C does not stop a Postgres connection, so stop the
-  process (over ssh, on the remote host).
+- To set a timeout on a Postgres connection, put `PGCONNECT_TIMEOUT=<seconds>` before the command.
+  Over ssh, write it inside the remote command. Ctrl-C does not interrupt a Postgres connection
+  attempt, so kill the process (over ssh, on the remote host).
 - `backfill_promote_grounded.py` connects through asyncpg, which stops after 60 seconds. Press
   Ctrl-C twice to stop its wait for the gateway.
 
