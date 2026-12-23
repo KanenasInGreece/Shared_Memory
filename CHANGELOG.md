@@ -10,6 +10,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - `SKILL.md` and the three MCP save tools now ask agents to write new records in Simplified Technical English. The gateway does not refuse a record for its wording.
+- `SKILL.md`, `USAGE.md`, the MCP tool descriptions, `mcp/README.md` and the LM Studio system prompt are rewritten in simpler English. Commands and refusal codes are unchanged.
+- The MCP tool descriptions and the system prompt are much shorter, because they no longer repeat each other. No tool behaviour changes.
 - The shipped Neo4j and PostgreSQL containers get more time to stop (120 and 60 seconds) and keep at most five 20 MB log files each.
 - PostgreSQL gets 256 MB for index builds, with matching shared memory.
 - Neo4j's initial heap now follows its maximum, and Neo4j exits when it runs out of memory so that Docker restarts it.
