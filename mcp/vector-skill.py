@@ -206,7 +206,16 @@ else:
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("RAG_Orchestrator")
 
-mcp = FastMCP("Local_RAG_Orchestrator")
+# The MCP counterpart of the skill's description: what the store is and when to use it.
+_INSTRUCTIONS = (
+    "The team's permanent memory of facts, decisions and their outcomes, shared by all "
+    "agents across sessions. Use it when a question or action has a history (\"did we "
+    "try\", \"why did we\", \"what did we decide\", \"is this still true\", a fact:N or "
+    "decision:N), and when a result or choice is worth keeping, the user says \"remember "
+    "this\", or work is handed off. Search it before answering from chat or local notes. "
+    "It is not for what the current code does."
+)
+mcp = FastMCP("Local_RAG_Orchestrator", instructions=_INSTRUCTIONS)
 
 # The one endpoint this process talks to. Env-overridable like every other
 # endpoint in the framework — never assume the bundled port layout.
@@ -1037,6 +1046,10 @@ async def hybrid_search_and_rerank(query: str = "", limit: int = 5, project: str
        `record_lineage` with the hit's ref (`summary:N` or `insight:N`) and read
        `sources`. Never pass a bare `source_pg_ids` number to `record_lineage`.
 
+    A record's source is support, not an order to fetch it. If it is gone, say
+    "fact:N cites X, which is gone", keep using the fact as unverified, and
+    let the operator choose: supersede, trust it anyway, or search again.
+
     The wait is sized from the gateway's published backend capability. Set
     SEARCH_TIMEOUT_S (env) to override it.
     """
@@ -1128,12 +1141,17 @@ def _normalize_domains(metadata: dict) -> dict:
 
 @mcp.tool()
 async def save_artifact(content: str, metadata_json: str = "{}") -> str:
-    """Save a fact in shared memory.
+    """Save a fact in shared memory: what happened, why, and how you know.
 
     Write the record in Simplified Technical English. Put the point in the first
     sentence. Put one idea in each sentence, and use active voice. Aim for 25 words
     or fewer (20 in an instruction). Use one term for one thing. Keep quotes,
     commands, numbers and error text exact. Do not drop evidence to be brief.
+
+    A good fact is read by an agent with no memory of your session:
+    content: "Uploads over 2 MB failed because the proxy capped the body size. A
+    higher cap fixed it: 20 of 20 test uploads passed."
+    metadata_json: {"project": "project-a", "source_ref": "proxy/nginx.conf"}
 
     metadata_json:
     - "project" (required): the project folder name, checked against a registry.
@@ -1149,6 +1167,12 @@ async def save_artifact(content: str, metadata_json: str = "{}") -> str:
       other value type gives `domain_shape_invalid`. Ask only if the project has
       registered sections. A record without a section is filed
       under its project, which is always correct.
+    - "source_ref": where the knowledge came from: a path, a URL, a local
+      endpoint without a password, or "discussion_context". It never carries a
+      secret. Do not invent one to get a `fact_kind`.
+    - "entities" (optional): short concept nouns. A name that is not registered
+      gives `entity_unknown`; ask the operator, then send it also in
+      "new_entities". If you have none, omit the key.
     - "supersedes": the id of an older fact that this one corrects. The old fact
       is kept, marked, and hidden from search. To retract a fact with no
       replacement, use `supersede`.
@@ -1308,6 +1332,8 @@ async def save_decision(
       `decided_by_claimed`; over TCP your text is stored as written.
     - `rationale`: give the conditions under which the decision holds, and why you
       rejected each alternative. Write "conditions: none" if there are none.
+      Good: "Users send scans up to 15 MB. We cap at 20 MB, not unlimited,
+      because the disk is small. We accept that video uploads fail."
     - `alternatives`: a list, one entry for each option. Entries are never split,
       so they can contain commas. One string means one alternative.
     - `grounded_in`: the facts the decision rests on, as "pgid[:role],pgid". The
@@ -1428,6 +1454,8 @@ async def save_retrospective(
     Optional: grounded_in, date, elicited.
     - `rating`: validated, mixed, refined, pending or reversed. `reversed`
       supersedes the decision. Put the nuance in `notes`. Confirm the rating with the operator.
+      Good notes state the measurement: "30 days, 1,204 uploads, none refused
+      below 20 MB." Weak notes ("it works") cannot be checked later.
     - `grounded_in`: the facts that measured the outcome, "pgid[:role],pgid", the
       same form as in `save_decision`. A retrospective has no entities and no
       sections of its own, so these facts carry its topics
@@ -1693,28 +1721,13 @@ async def memory_telemetry() -> str:
 
 @mcp.tool()
 async def record_lineage(ref: str) -> str:
-    """It says what happened to one record. Every record entry on search
-    `graph_context`, `lineage` and `/memory/graph` is looked up in Postgres on
-    each call and carries `text` (never cut), `text_is` (`summary` = a whole
-    shorter summary, REM's or a decision's rationale; `full_record` = the whole
-    record; `pointer` = no text, the ref is the only context) and `full_record`
-    `{ref, chars, read_with}`. A decision's rationale is not the whole
-    decision: `read_with` gives its choice and alternatives. Any entry can be
-    expanded by its ref, and a `pointer` entry must be. Relations are triples
-    `{relation: {from, relation, to, props}, record}`; a null end is a record
-    this caller cannot read. A non-record far end is an object `{label, name}`
-    and that item has no `record` key. Search never returns superseded or
-    reversed records. Explicit reads show them with `obsolete` and
-    `superseded_by` when the successor is readable. `retired_grounds` on a
-    decision hit means its evidence was retired: read the successor before
-    relying on it. Each `retired_grounds` item names a relation, and
-    `superseded_by` when that successor is readable. `latest_verdict` on a
-    retrospective names the verdict that counts most. `found: false` means
-    there is nothing to read. An unprocessed fact or retrospective is a
-    `pointer` whose ref must be expanded. Reading is two steps. Step one ranks and
-    expands. Step two is hybrid_search_and_rerank(refs=["<ref>"]). `read_with`
-    names that call. Those explicit reads are record_lineage,
-    hybrid_search_and_rerank(refs=["<ref>"]) and graph_query. An unreadable
+    """It says what happened to one record. Record entries have the keys that hybrid_search_and_rerank describes,
+    such as `text`, `text_is` and `full_record`.
+    Any entry can be expanded by its ref, and a `pointer` entry must be.
+    Reading is two steps. Step one ranks and expands. Step two is
+    hybrid_search_and_rerank(refs=["<ref>"]). `read_with` names that call.
+    record_lineage and graph_query are also explicit reads: they show
+    obsolete records, marked with `obsolete` and `superseded_by`. An unreadable
     record answers as a missing record.
 
     Returns, as JSON text, the same object the CLI's `lineage` prints.
@@ -1756,34 +1769,19 @@ async def graph_query(cypher: str) -> str:
     Run a READ-ONLY Cypher query against the knowledge graph. Returns, as JSON
     text, the same records list the CLI's `graph` prints.
 
-    Every record entry on search `graph_context`, `lineage` and `/memory/graph`
-    is looked up in Postgres on each call and carries `text` (never cut),
-    `text_is` (`summary` = a whole shorter summary, REM's or a decision's
-    rationale; `full_record` = the whole record; `pointer` = no text, the ref
-    is the only context) and `full_record` `{ref, chars, read_with}`. A
-    decision's rationale is not the whole decision: `read_with` gives its
-    choice and alternatives. Any entry can be expanded by its ref, and a
-    `pointer` entry must be. Relations are triples `{relation: {from, relation,
-    to, props}, record}`; a null end is a record this caller cannot read. A
-    non-record far end is an object `{label, name}` and that item has no
-    `record` key. Search never returns superseded or reversed records.
-    Explicit reads show them with `obsolete` and `superseded_by` when the
-    successor is readable. `retired_grounds` on a decision hit means its
-    evidence was retired: read the successor before relying on it. Each
-    `retired_grounds` item names a relation, and `superseded_by` when that
-    successor is readable. `latest_verdict` on a retrospective names the
-    verdict that counts most. `found: false` means there is nothing to read.
-    An unprocessed fact or retrospective is a `pointer` whose ref must be expanded.
+    Record entries have the keys that hybrid_search_and_rerank describes,
+    such as `text`, `text_is` and `full_record`.
+    Any entry can be expanded by its ref, and a `pointer` entry must be.
     Reading is two steps. Step one ranks and expands. Step two is
     hybrid_search_and_rerank(refs=["<ref>"]). `read_with` names that call.
-    Those explicit reads are record_lineage,
-    hybrid_search_and_rerank(refs=["<ref>"]) and graph_query. On
+    record_lineage and graph_query are also explicit reads: they show
+    obsolete records, marked with `obsolete` and `superseded_by`. On
     `/memory/graph`, nodes inside paths and maps are resolved like any node.
     Only a projected property is not the record. A node this caller cannot
     read is label only.
 
     Requires a token with full or admin role (read-only tokens receive 403).
-    The gateway enforces read-only: CREATE, DELETE, DETACH DELETE, SET, MERGE,
+    The gateway enforces read-only: CREATE, DELETE, DETACH DELETE, SET, REMOVE, MERGE,
     CALL, LOAD CSV and DROP are rejected there, not here — a client-side check
     would be advisory only. Write-Cypher is blocked for everyone.
 

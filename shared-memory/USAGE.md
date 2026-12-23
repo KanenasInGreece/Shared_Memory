@@ -2,12 +2,52 @@
 
 Load this file when `SKILL.md` is not enough to make the call. `SKILL.md` has the commands and the refusal codes. This file gives examples and detail. MCP hosts do not load it.
 
+## Contents
+
+- Reading replies
+- Elicitation
+- Grounding
+- Entities
+- Project and domain
+- Search
+- Lineage
+- Supersede
+- Telemetry
+- Token and update
+
+## Reading replies
+
+Reading is two steps: step one ranks and expands, step two is `search --ref
+<ref>`. `read_with` names that call. Every record entry on search
+`graph_context`, `lineage` and `/memory/graph` is looked up in Postgres on each
+call and carries `text` (never cut), `text_is` (`summary` = a whole shorter
+summary, REM's or a decision's rationale; `full_record` = the whole record;
+`pointer` = no text, the ref is the only context) and `full_record` `{ref,
+chars, read_with}`. A decision's rationale is not the whole decision:
+`read_with` gives its choice and alternatives. Any entry can be expanded by its
+ref, and a `pointer` entry must be. Relations are triples `{relation: {from,
+relation, to, props}, record}`; a null end is a record this caller cannot read.
+A non-record far end is an object `{label, name}` and that item has no `record`
+key. Search never returns superseded or reversed records. Explicit reads show
+them with `obsolete` and `superseded_by` when the successor is readable.
+`retired_grounds` on a decision hit means its evidence was retired: read the
+successor before relying on it. Each `retired_grounds` item names a relation,
+and `superseded_by` when that successor is readable. `latest_verdict` on a
+retrospective names the verdict that counts most. `found: false` means there is
+nothing to read. `lineage`, `search --ref` and a graph query are those reads. An
+unprocessed fact or retrospective is a `pointer` whose ref must be expanded. On
+`/memory/graph`, nodes inside paths and maps are resolved like any node. Only a
+projected property is not the record. `grounded_in`, `consolidated_into` and a
+summary's `sources` are references and carry no text.
+
+Graph expansion on a judgement hit derives `belonging`: `{project, domains}` on read (never written; facts have no `belonging` key). `domains` is the same-project union of sections on the decision and sections reached through grounding; another project's facts contribute none.
+
 ## Elicitation
 
 A fact is one line, then the call:
 
 ```
-save "Lock acquisition sorts names first." '{"source":"grok","source_ref":"src/locks.py","entities":["LockOrder"]}'
+save "Lock acquisition sorts names first." '{"source":"agent-x","source_ref":"src/locks.py","entities":["LockOrder"]}'
 ```
 
 If you have no entities, ask once. If there are none, save without `entities`. Do not invent one.
@@ -15,10 +55,10 @@ If you have no entities, ask once. If there are none, save without `entities`. D
 For a decision, ask one question that covers all of these: facts and roles, alternatives, confidence and conditions. Then save:
 
 ```
-save_decision --title "Sort locks by name" --decided-by "Xenofon" --rationale "Two locks caused deadlocks. We sort locks by name and do not use a global lock. We accept a sort on the hot path." --grounded-in "601:based_on" --alternatives "one global lock" --confidence high --elicited
+save_decision --title "Sort locks by name" --decided-by "<operator name>" --rationale "Two locks caused deadlocks. We sort locks by name and do not use a global lock. We accept a sort on the hot path." --grounded-in "601:based_on" --alternatives "one global lock" --confidence high --elicited
 ```
 
-`--assisted-by` is the model. `--decided-by` is the person. The gateway overwrites `source`.
+`--assisted-by` is the model. `--decided-by` is the person. The gateway replaces `source` with the agent of your token.
 
 For a retrospective, confirm the decision id first. Then save:
 
@@ -53,7 +93,7 @@ Use one flag for each option. The gateway stores the value verbatim. Put the rea
 ## Entities
 
 ```
-save "…" '{"source":"grok","entities":["LockOrder"],"new_entities":["LockOrder"],"entities_provenance":{"LockOrder":"operator"}}'
+save "…" '{"source":"agent-x","entities":["LockOrder"],"new_entities":["LockOrder"],"entities_provenance":{"LockOrder":"operator"}}'
 ```
 
 Entity refusals:
@@ -68,13 +108,13 @@ Entity refusals:
 ## Project and domain
 
 ```
-save "…" '{"source":"grok","source_ref":"OPERATE.md"}'
+save "…" '{"source":"agent-x","source_ref":"OPERATE.md"}'
 ```
 
 Run the command from the project directory. The client searches upward and stops at `.git`, `CLAUDE.md`, `AGENTS.md` or `GEMINI.md`. It does not use `$HOME`. `SHARED_MEMORY_PROJECT=name` overrides the folder. An explicit `"project"` wins. Do not type a different name to correct the folder.
 
 ```
-save "…" '{"source":"grok","project":"new-name","new_project":true}'
+save "…" '{"source":"agent-x","project":"new-name","new_project":true}'
 ```
 
 - `project_required`: you supplied no project.
@@ -82,7 +122,7 @@ save "…" '{"source":"grok","project":"new-name","new_project":true}'
 - `general_discussion` cannot be registered and has no sections.
 
 ```
-save_decision --title "…" --decided-by "Xenofon" --rationale "…" --new-project --distinct-from "near-name"
+save_decision --title "…" --decided-by "<operator name>" --rationale "…" --new-project --distinct-from "near-name"
 ```
 
 - `project_spelling_variant`: save with the registered spelling.
@@ -90,14 +130,14 @@ save_decision --title "…" --decided-by "Xenofon" --rationale "…" --new-proje
 - `project_unnameable`: use a letter or a digit.
 
 ```
-save "…" '{"source":"grok","source_ref":"OPERATE.md"}' --domain delivery
-save_decision --title "…" --decided-by "Xenofon" --rationale "…" --domain delivery --domain operations
+save "…" '{"source":"agent-x","source_ref":"OPERATE.md"}' --domain delivery
+save_decision --title "…" --decided-by "<operator name>" --rationale "…" --domain delivery --domain operations
 ```
 
 Repeat the flag. Do not join sections with commas. Without `--domain`, the record has no section and inherits none. `--domain` on `search` matches the stored `metadata.domains` only.
 
 ```
-save "…" '{"source":"grok","project":"new-name","new_project":true,"new_domain":true}' --domain delivery
+save "…" '{"source":"agent-x","project":"new-name","new_project":true,"new_domain":true}' --domain delivery
 ```
 
 Use `new_domain: true` or `--new-domain` only after the operator confirms.
@@ -110,7 +150,7 @@ Use `new_domain: true` or `--new-domain` only after the operator confirms.
 - `domain_not_allowed_on_judgement`: remove the domain from the retrospective.
 
 ```
-save "same words" '{"source":"grok"}' --domain other
+save "same words" '{"source":"agent-x"}' --domain other
 ```
 
 The same content with another project or section is `axis_conflict`. Supersede instead. Saving the same content again does not resolve a renamed section. `registry_unavailable` (503): nothing was written. Retry.
@@ -169,7 +209,7 @@ lineage 816
 ## Supersede
 
 ```
-save "Lock acquisition sorts names first." '{"source":"grok","entities":["LockOrder"]}' --supersedes 42
+save "Lock acquisition sorts names first." '{"source":"agent-x","entities":["LockOrder"]}' --supersedes 42
 supersede --pg-id 42 --by 43
 review-hold --summary-id 12 --pg-id 42
 save_retrospective --pg-id 42 --rating reversed --notes "The global lock won." --grounded-in "601"
