@@ -137,9 +137,9 @@ Cite records in record text as `fact:N`, `decision:N` or `retrospective:N`. The 
   each option**, stored verbatim), `confidence`, and for a retrospective the decision and the
   rating. Give the role (`"601:based_on,602:considered"`): a bare id gets a system default.
 - **Facts: a mention is enough.** Say what you will store and which `source_ref` you found.
-  A source supports a fact. You do not have to fetch it. If a cited source is gone, say so, offer
-  the operator to supersede, to trust it, or to search again, and use the fact as unverified. Do not
-  supersede it or save anything about it until the operator chooses.
+  A source is support for a fact, not a fetch order, and never carries a secret. If a cited source is gone, say so,
+  offer the operator supersede, trust it, or search again, and keep using the fact as unverified.
+  Do not supersede it or save about it until the operator chooses.
 - **"None" is a valid answer, but only when the operator gives it.** "No source" or "no
   alternatives" is a choice. Record it. Never skip the question.
 - Set `"elicited": true` when the operator took part.

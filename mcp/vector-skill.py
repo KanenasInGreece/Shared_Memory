@@ -980,26 +980,28 @@ async def hybrid_search_and_rerank(query: str = "", limit: int = 5, project: str
     A refusal or a transport failure returns the CLI's error object,
     {"status": "error", "message": ...}, with the gateway's `error` code.
 
-    Record entries (here, in `record_lineage` and in `graph_query`) are read from
-    the database on each call:
-    - `text` is never cut. `text_is` is `summary` (a shorter summary, or the
-      rationale of a decision), `full_record` (the whole record) or `pointer`
-      (no text).
-    - `full_record` is `{ref, chars, read_with}`. To expand an entry, call
-      hybrid_search_and_rerank(refs=["<ref>"]). You must expand a `pointer`
-      entry. An unprocessed fact or retrospective is a `pointer`.
-    - A decision's rationale is not the whole decision. `read_with` gives its
-      choice and alternatives.
-    - A relation is `{relation: {from, relation, to, props}, record}`. A null end
-      is a record that you may not read. A far end that is not a record is
-      `{label, name}`, with no `record` key.
-    - Search never returns superseded or reversed records. Explicit reads show
-      them with `obsolete` and, when readable, `superseded_by`.
-    - `retired_grounds` on a decision: its evidence was retired. Each item names
-      a relation and, when readable, `superseded_by`. Read the successor before
-      you rely on the decision.
-    - `latest_verdict` on a retrospective names the verdict that counts most.
-      `found: false` means there is nothing to read.
+    Every record entry on search `graph_context`, `lineage` and
+    `/memory/graph` is looked up in Postgres on each call and carries `text`
+    (never cut), `text_is` (`summary` = a whole shorter summary, REM's or a
+    decision's rationale; `full_record` = the whole record; `pointer` = no
+    text, the ref is the only context) and `full_record` `{ref, chars,
+    read_with}`. A decision's rationale is not the whole decision: `read_with`
+    gives its choice and alternatives. Any entry can be expanded by its ref,
+    and a `pointer` entry must be. Relations are triples `{relation: {from,
+    relation, to, props}, record}`; a null end is a record this caller cannot
+    read. A non-record far end is an object `{label, name}` and that item has
+    no `record` key. Search never returns superseded or reversed records.
+    Explicit reads show them with `obsolete` and `superseded_by` when the
+    successor is readable. `retired_grounds` on a decision hit means its
+    evidence was retired: read the successor before relying on it. Each
+    `retired_grounds` item names a relation, and `superseded_by` when that
+    successor is readable. `latest_verdict` on a retrospective names the
+    verdict that counts most. `found: false` means there is nothing to read.
+    An unprocessed fact or retrospective is a `pointer` whose ref must be expanded.
+    Reading is two steps. Step one ranks and expands. Step two is
+    hybrid_search_and_rerank(refs=["<ref>"]). `read_with` names that call.
+    Those explicit reads are record_lineage,
+    hybrid_search_and_rerank(refs=["<ref>"]) and graph_query.
 
     How to answer:
     1. Read each hit's `content` and the `text` of each `graph_context` entry.
@@ -1491,7 +1493,8 @@ async def supersede(
     save a new one for the same decision.
 
     ⛔ Refuse a supersession that removes a decision's last based-on fact until
-    the operator answers. Send the operator's words for each decision.
+    the operator answers (decision:2802); the operator's words are carried
+    per decision (fact:2809).
 
     The gateway then answers HTTP 409 `decision_loses_last_ground` and lists the
     decisions in `decisions_needing_answer`. Ask the operator about each one:
@@ -1659,20 +1662,41 @@ async def memory_telemetry() -> str:
 
 @mcp.tool()
 async def record_lineage(ref: str) -> str:
-    """Show what happened to one record.
+    """It says what happened to one record. Every record entry on search
+    `graph_context`, `lineage` and `/memory/graph` is looked up in Postgres on
+    each call and carries `text` (never cut), `text_is` (`summary` = a whole
+    shorter summary, REM's or a decision's rationale; `full_record` = the whole
+    record; `pointer` = no text, the ref is the only context) and `full_record`
+    `{ref, chars, read_with}`. A decision's rationale is not the whole
+    decision: `read_with` gives its choice and alternatives. Any entry can be
+    expanded by its ref, and a `pointer` entry must be. Relations are triples
+    `{relation: {from, relation, to, props}, record}`; a null end is a record
+    this caller cannot read. A non-record far end is an object `{label, name}`
+    and that item has no `record` key. Search never returns superseded or
+    reversed records. Explicit reads show them with `obsolete` and
+    `superseded_by` when the successor is readable. `retired_grounds` on a
+    decision hit means its evidence was retired: read the successor before
+    relying on it. Each `retired_grounds` item names a relation, and
+    `superseded_by` when that successor is readable. `latest_verdict` on a
+    retrospective names the verdict that counts most. `found: false` means
+    there is nothing to read. An unprocessed fact or retrospective is a
+    `pointer` whose ref must be expanded. Reading is two steps. Step one ranks and
+    expands. Step two is hybrid_search_and_rerank(refs=["<ref>"]). `read_with`
+    names that call. Those explicit reads are record_lineage,
+    hybrid_search_and_rerank(refs=["<ref>"]) and graph_query. An unreadable
+    record answers as a missing record.
 
-    `ref`: a qualified ref such as "fact:816", "decision:840" or "summary:87".
-    Take it from a search result as written. Facts and summaries have separate
-    number sequences, so a bare number is read as a fact and can return an
-    unrelated record.
+    Returns, as JSON text, the same object the CLI's `lineage` prints.
 
-    Returns JSON text, the same object as the CLI's `lineage`. Record entries have
-    the fields that `hybrid_search_and_rerank` describes: expand a `pointer` entry
-    with hybrid_search_and_rerank(refs=["<ref>"]); a decision's rationale is not
-    the whole decision. Superseded and reversed records are shown, marked
-    `obsolete`. A record that you may not read answers as a missing record.
+    This is a READ — GET /memory/status/{ref} makes no mutation, so it is on
+    the gateway's read-role allowlist and a read-only agent token reaches it
+    fine, no 403.
 
-    This is a read; a read-only token can use it.
+    `ref` takes a bare id or a QUALIFIED reference: "fact:816", "decision:840",
+    "summary:87". Prefer the qualified form and take it verbatim from a search
+    result. A record id is unique only within its table, and facts and summaries
+    run independent sequences — so a bare integer lifted off a summary result
+    resolves against the facts table and returns a confident, unrelated record.
     """
     ref = str(ref).strip()
     ref = _canonical_ref(ref)
@@ -1693,17 +1717,40 @@ async def record_lineage(ref: str) -> str:
 
 @mcp.tool()
 async def graph_query(cypher: str) -> str:
-    """Run a read-only Cypher query on the knowledge graph. Returns the records as
-    JSON text, as the CLI's `graph` does.
+    """
+    Run a READ-ONLY Cypher query against the knowledge graph. Returns, as JSON
+    text, the same records list the CLI's `graph` prints.
 
-    Needs the role `full` or `admin` (read-only tokens get HTTP 403). The gateway
-    rejects CREATE, DELETE, DETACH DELETE, SET, REMOVE, MERGE, CALL, LOAD CSV and
-    DROP for everyone.
+    Every record entry on search `graph_context`, `lineage` and `/memory/graph`
+    is looked up in Postgres on each call and carries `text` (never cut),
+    `text_is` (`summary` = a whole shorter summary, REM's or a decision's
+    rationale; `full_record` = the whole record; `pointer` = no text, the ref
+    is the only context) and `full_record` `{ref, chars, read_with}`. A
+    decision's rationale is not the whole decision: `read_with` gives its
+    choice and alternatives. Any entry can be expanded by its ref, and a
+    `pointer` entry must be. Relations are triples `{relation: {from, relation,
+    to, props}, record}`; a null end is a record this caller cannot read. A
+    non-record far end is an object `{label, name}` and that item has no
+    `record` key. Search never returns superseded or reversed records.
+    Explicit reads show them with `obsolete` and `superseded_by` when the
+    successor is readable. `retired_grounds` on a decision hit means its
+    evidence was retired: read the successor before relying on it. Each
+    `retired_grounds` item names a relation, and `superseded_by` when that
+    successor is readable. `latest_verdict` on a retrospective names the
+    verdict that counts most. `found: false` means there is nothing to read.
+    An unprocessed fact or retrospective is a `pointer` whose ref must be expanded.
+    Reading is two steps. Step one ranks and expands. Step two is
+    hybrid_search_and_rerank(refs=["<ref>"]). `read_with` names that call.
+    Those explicit reads are record_lineage,
+    hybrid_search_and_rerank(refs=["<ref>"]) and graph_query. On
+    `/memory/graph`, nodes inside paths and maps are resolved like any node.
+    Only a projected property is not the record. A node this caller cannot
+    read is label only.
 
-    Record entries have the fields that `hybrid_search_and_rerank` describes,
-    also inside paths and maps. A projected property is not the record. A node that
-    you may not read shows its label only. Expand a `pointer` entry with
-    hybrid_search_and_rerank(refs=["<ref>"]).
+    Requires a token with full or admin role (read-only tokens receive 403).
+    The gateway enforces read-only: CREATE, DELETE, DETACH DELETE, SET, MERGE,
+    CALL, LOAD CSV and DROP are rejected there, not here — a client-side check
+    would be advisory only. Write-Cypher is blocked for everyone.
     """
     try:
         async with _async_client(CALL_TIMEOUT) as client:

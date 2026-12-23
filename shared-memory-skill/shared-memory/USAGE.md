@@ -138,7 +138,7 @@ lineage summary:87
 review-hold --summary-id 12 --pg-id 42
 ```
 
-`stale_sources` is `[{"old": N, "superseded_by": M}]`. `retired_summaries` (on an insight) is `[{"summary_id": Y, "superseded_reason": "…", "superseded_by": Z, "unsupported": […]}]`.
+`stale_sources` (`[{"old": N, "superseded_by": M}]`) and `retired_summaries` carry `superseded_by` only when the successor is readable. `retired_summaries` (on an insight) is `[{"summary_id": Y, "superseded_reason": "…", "superseded_by": Z, "unsupported": […]}]`.
 
 - `superseded_by` is present only when you can read the successor. A null value in `stale_sources` is a retraction.
 - `old` can be a fact, a decision or a retrospective. Run `lineage` with the qualified ref. A 404 names the correct ref. Do not assume `fact:`.
@@ -166,15 +166,6 @@ lineage 816
 
 `lineage <ref>` tells you what happened to a record. An unprocessed fact or retrospective is a `pointer`: expand its ref. `related` is absent on a summary and when the graph is unavailable. `related_more` means that the list was cut.
 
-## Reply fields
-
-- A relation is `{relation: {from, relation, to, props}, record}`. A null end is a record that you cannot read. A far end that is not a record is `{label, name}` and has no `record` key.
-- `latest_verdict` on a retrospective names the verdict that counts most.
-- In a `/memory/graph` reply, nodes inside paths and maps are resolved in the same way. A projected property is not the record.
-- `grounded_in`, `consolidated_into` and the `sources` of a summary are references. They have no text.
-
-**`belonging`.** A search hit on a decision or retrospective can have `belonging: {project, domains}`. The read derives it. It is never stored, and facts do not have it. `domains` combines the sections of the decision with the sections of its grounding facts in the same project. Facts from another project add none.
-
 ## Supersede
 
 ```
@@ -187,7 +178,7 @@ save_retrospective --pg-id 42 --rating reversed --notes "The global lock won." -
 `--supersedes` and `supersede` refuse a decision or a retrospective. A new retrospective on the same `--pg-id` is the live verdict.
 
 If a supersession would leave a standing decision with no other standing fact, the gateway refuses with HTTP 409 `decision_loses_last_ground`. Ask the operator about each decision. What you send next depends on the answer:
-1. **The decision still stands.** Send `--acknowledge-standing ID "the operator's words"` once for each decision. A bare id, an empty string or a placeholder is refused. There is no `id:answer` form.
+1. **The decision still stands.** Send `--acknowledge-standing ID "the operator's words"` once for each decision. A bare id, an empty string or a placeholder is refused. There is no `id:answer` syntax.
 2. **The new fact supports the decision.** Save the new fact WITHOUT `--supersedes`. Save a retrospective (`validated` or `refined`) grounded on the new fact as based_on (`--grounded-in "NEW_ID:based_on"`). Then supersede the old fact with `--by <new_id>`. The decision now has a standing fact, so no acknowledgement is necessary. Name the role: a bare id on a discussion fact becomes `informed_by`, and the gateway refuses again.
 3. **The new fact argues for reversal.** Save the new fact WITHOUT `--supersedes`. Save a retrospective (`reversed`) grounded on the new fact as based_on (`--grounded-in "NEW_ID:based_on"`). Then supersede the old fact with `--by <new_id>`. The decision is now superseded, so no acknowledgement is necessary.
 
@@ -195,7 +186,7 @@ The 409 body lists the decisions in `decisions_needing_answer`. It does not use 
 
 HTTP 403 `decision_not_visible` is not a role refusal. You cannot read that decision. Remove its id from `acknowledge_standing` and ask the operator.
 
-⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers. Send the words of the operator for each decision.
+⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers (decision:2802); the operator's words are carried per decision (fact:2809).
 
 If a fact is already superseded, the gateway refuses with HTTP 409 `fact_already_superseded`. Run `lineage fact:N` to see the successor or the retraction.
 

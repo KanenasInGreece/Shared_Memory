@@ -32,7 +32,7 @@ This skill is a thin client. `<skill-dir>` is the directory that contains this f
 | Named structural lookup | `query why-to-check\|who-decided\|agent-decisions\|retrospectives` plus that template's flags |
 | Raw read-only Cypher | `graph "<cypher>"` |
 
-**Roles.** `graph` and the `query` templates need the role `full` or `admin` (`POST /memory/graph`). The templates and their flags:
+**Roles.** `graph` and named CLI `query` templates require `full` or `admin` (`POST /memory/graph`). The templates and their flags:
 
 - `why-to-check`: `--title` (required), `--project`
 - `who-decided`: `--title`, `--project`
@@ -41,22 +41,28 @@ This skill is a thin client. `<skill-dir>` is the directory that contains this f
 
 The role `read` keeps `search`, `lineage`, `status` and `telemetry`. When authentication is on, an anonymous `/health` returns only `status`, `version` and `api_version`. That reply does not give you a `read` role. A full reply with `"auth_required": false` means that authentication is off.
 
-**Read in two steps.** Step one is `search`: it ranks and expands. Step two is `search --ref <ref>`: it reads one record. The field `read_with` gives the step-two call.
-
-Every record entry in `graph_context` (from `search`), `lineage` and `/memory/graph` is read from Postgres on each call. It has these fields:
-
-- `text`: never cut.
-- `text_is`: `summary` (a shorter summary of the record, or the rationale of a decision), `full_record` (the whole record) or `pointer` (no text; the ref is the only context).
-- `full_record`: `{ref, chars, read_with}`.
-
-Reading rules:
-
-- You can expand any entry by its ref. You must expand a `pointer` entry. An unprocessed fact or retrospective is a `pointer`.
-- The rationale of a decision is not the whole decision. `read_with` gives its choice and alternatives.
-- `search` never returns superseded or reversed records. `search --ref`, `lineage` and `graph` show them with `obsolete` and, when you can read the successor, `superseded_by`.
-- `retired_grounds` on a decision means that its evidence was retired. Read the successor before you rely on the decision. Each item names a relation, and `superseded_by` when you can read the successor.
-- `found: false` means that there is nothing to read.
-- `USAGE.md`, section "Reply fields", describes relations, graph replies, `latest_verdict` and `belonging`. Load it before you use them.
+Reading is two steps: step one ranks and expands, step two is `search --ref
+<ref>`. `read_with` names that call. Every record entry on search
+`graph_context`, `lineage` and `/memory/graph` is looked up in Postgres on each
+call and carries `text` (never cut), `text_is` (`summary` = a whole shorter
+summary, REM's or a decision's rationale; `full_record` = the whole record;
+`pointer` = no text, the ref is the only context) and `full_record` `{ref,
+chars, read_with}`. A decision's rationale is not the whole decision:
+`read_with` gives its choice and alternatives. Any entry can be expanded by its
+ref, and a `pointer` entry must be. Relations are triples `{relation: {from,
+relation, to, props}, record}`; a null end is a record this caller cannot read.
+A non-record far end is an object `{label, name}` and that item has no `record`
+key. Search never returns superseded or reversed records. Explicit reads show
+them with `obsolete` and `superseded_by` when the successor is readable.
+`retired_grounds` on a decision hit means its evidence was retired: read the
+successor before relying on it. Each `retired_grounds` item names a relation,
+and `superseded_by` when that successor is readable. `latest_verdict` on a
+retrospective names the verdict that counts most. `found: false` means there is
+nothing to read. `lineage`, `search --ref` and a graph query are those reads. An
+unprocessed fact or retrospective is a `pointer` whose ref must be expanded. On
+`/memory/graph`, nodes inside paths and maps are resolved like any node. Only a
+projected property is not the record. `grounded_in`, `consolidated_into` and a
+summary's `sources` are references and carry no text.
 
 `save` has no `--project` flag. The client derives the project, or you set `"project"` in the metadata JSON. An explicit value wins.
 
@@ -82,11 +88,11 @@ Reading rules:
    - For a specific fact, number or decision that is not in `content`, open the refs in `graph_context`, or run `lineage` with the `ref` of the hit (`summary:N` or `insight:N`) and read its `sources`.
    - Never give a bare `source_pg_ids` number to `lineage`. `lineage` reads a bare number as a fact.
 
-**Sources.** A source supports a fact. You do not have to open it. Open it only when the answer needs its detail. A moved file or a dead URL is not a failure:
+**Sources.** A source is support for a fact, not an order to fetch it. Open it only when the answer needs its detail. A moved file or a dead URL is not a failure:
 
 1. Say "fact:N cites X, which is gone".
-2. Give the operator three choices: supersede the fact, trust it anyway, or search again.
-3. Until the operator chooses, use the fact as unverified. Do not supersede it, and do not save anything about the missing source.
+2. Then offer the operator three choices (supersede the fact, trust it anyway, search again), and keep using the fact as unverified.
+3. Do not supersede the fact or save anything about the missing source until the operator chooses.
 
 ## Always / Ask / Never
 
@@ -217,7 +223,7 @@ Ratings: `validated` (held), `mixed` (partly), `refined` (evolved), `pending` (n
 |---|---|
 | `axis_conflict` | Axes are fixed at first write; supersede, do not re-save onto other axes. |
 | `cypher_rejected` | Neo4j rejected the Cypher; fix the query, do not retry unchanged. |
-| `decision_loses_last_ground` | Ask per decision in `decisions_needing_answer` (`acknowledge_standing` is a map; a list is refused). If the decision still stands: `--acknowledge-standing ID "operator's words"`. If a new fact supports or reverses the decision: save the new fact first, then a retrospective with `--grounded-in "NEW_ID:based_on"`, then supersede. ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers. Send the words of the operator for each decision. |
+| `decision_loses_last_ground` | Ask per decision in `decisions_needing_answer` (`acknowledge_standing` is a map; a list is refused). If the decision still stands: `--acknowledge-standing ID "operator's words"`. If a new fact supports or reverses the decision: save the new fact first, then a retrospective with `--grounded-in "NEW_ID:based_on"`, then supersede. ⛔ Refuse a supersession that removes a decision's last based-on fact until the operator answers (decision:2802); the operator's words are carried per decision (fact:2809). |
 | `decision_not_visible` | Caller cannot read that decision; do not send its id. |
 | `domain_confusable` | Ask: re-send `confirm_distinct_from` naming the near match, or use the existing name. |
 | `domain_not_allowed_on_judgement` | Do not send a domain on a retrospective; it stores no sections and inherits none. |
@@ -247,6 +253,8 @@ Ratings: `validated` (held), `mixed` (partly), `refined` (evolved), `pending` (n
 | `unavailable` | Telemetry probe (`encoders` or `gateway`) failed; read the sibling block (the rest may be valid). |
 | `unknown_type` | On `save`, omit `type` or send `fact` (decisions use `save_decision`); do not invent a type. |
 | `use_retrospective_endpoint` | Do not use `save` for a retrospective; nothing was written. Use `save_retrospective` (`POST /memory/retrospective`). |
+
+Graph expansion on a judgement hit derives `belonging`: `{project, domains}` on read (never written; facts have no `belonging` key). `domains` is the same-project union of sections on the decision and sections reached through grounding; another project's facts contribute none.
 
 **Version check.** An anonymous `/health` reply, then a `--version` reply:
 
