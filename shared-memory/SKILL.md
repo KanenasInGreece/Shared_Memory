@@ -81,7 +81,7 @@ Do not invent a `source_ref` to get a `fact_kind`. The gateway derives `tested`,
 - Right: `live:postgresql://localhost/agent_data`
 - Wrong: `live:postgresql://<user>:<password>@localhost/agent_data` (the store keeps a source permanently)
 
-A source is support for a fact, not an order to fetch it. Open it only when the answer needs its detail. If it moved or died, say "fact:N cites X, which is gone". Offer three choices (supersede the fact, trust it anyway, search again), keep using the fact as unverified, and save nothing about it until the operator chooses.
+A source is support for a fact, not an order to fetch it. Open it only when the answer needs its detail. If it moved or died, say "fact:N cites X, which is gone". Then offer the operator three choices (supersede the fact, trust it anyway, search again), and keep using the fact as unverified. Do not supersede the fact or save anything about the missing source until the operator chooses.
 
 **Correcting.** A record is never overwritten.
 

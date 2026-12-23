@@ -1721,7 +1721,8 @@ async def memory_telemetry() -> str:
 
 @mcp.tool()
 async def record_lineage(ref: str) -> str:
-    """It says what happened to one record. Record entries have the keys that hybrid_search_and_rerank describes,
+    """It says what happened to one record.
+    Record entries have the keys that hybrid_search_and_rerank describes,
     such as `text`, `text_is` and `full_record`.
     Any entry can be expanded by its ref, and a `pointer` entry must be.
     Reading is two steps. Step one ranks and expands. Step two is
