@@ -61,7 +61,7 @@ record_lineage("fact:2678")
 record_lineage("decision:2522")
 ```
 
-A `fact:N` in an index is a pointer, not the record. Follow `superseded_by`. Then write the current id into the index line.
+A `fact:N` in an index is a pointer, not the record. Follow `superseded_by`, then rewrite the index line to the current id.
 
 ```
 graph_query("MATCH (n:Fact) RETURN n.pg_id LIMIT 5")
@@ -110,14 +110,14 @@ depth and your role is `full` or `admin`.
 An id in a constitution file, a memory index, a resume or a handoff (`fact:N`) is a pointer, not
 the record. Before you use it, run `record_lineage`. It says whether the record is superseded, and
 by what. Follow `superseded_by` to the current record, or search the subject. If the pointer was
-stale, do not delete it, and do not stop at the check: change the index line to the current id and
+stale, do not delete it, and do not stop at the check: rewrite the index line to the current id and
 correct its description. If you do not, every session reads the old answer again.
 
 1. **`rag-orchestrator` → `hybrid_search_and_rerank`**: always first. If the results answer, stop.
 2. **`rag-orchestrator` → `graph_query`**: only if step 1 gave too little graph depth, and your role is `full` or `admin`.
 3. **Web search**: only if local memory has nothing more, or the question needs newer information.
 
-**Never register or use a database MCP, for EITHER store.** A Neo4j server over Bolt
+**Never register or reach for a database MCP — for EITHER store.** A Neo4j server over Bolt
 (`neo4j-memory`) and a Postgres server over SQL (`@modelcontextprotocol/server-postgres` on
 `agent_data`) are both forbidden. Both connect around the gateway. The gateway filters every read
 by `visibility` (`global`, your own `private`, rows that match your `scope`). A direct connection
@@ -128,6 +128,8 @@ graph access with authorization. If a database MCP is registered, say so. Do not
 # MEMORY PROTOCOL
 
 Cite records in record text as `fact:N`, `decision:N` or `retrospective:N`. The gateway records only these forms in `metadata.references`.
+
+Any entry can be expanded by its ref, and a pointer entry must be.
 
 ## Ask the operator before you save
 
