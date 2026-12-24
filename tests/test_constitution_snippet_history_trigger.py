@@ -131,9 +131,9 @@ def test_all_three_surfaces_prescribe_the_index_repair():
 
 _HOOK = "Any entry can be expanded by its ref, and a pointer entry must be."
 
-# decision:3501: one definition of the entry, shared by SKILL.md and the three
-# MCP read tools. Backticks are the skill's index style; the words are the contract.
-# The skill names search --ref. The MCP docstrings name the tools.
+# decision:3501: every read surface describes the same entry and tells the model to expand it.
+# The full definition has one home per door: USAGE.md for the skill, whose index loads only
+# the hook, and hybrid_search_and_rerank for MCP, whose other read tools point there.
 _DEFINITION = (
     "Every record entry on search graph_context, lineage and /memory/graph is "
     "looked up in Postgres on each call and carries text (never cut), text_is "
@@ -174,27 +174,22 @@ def test_f11_skill_and_mcp_docstrings_share_the_read_definition():
     import ast
 
     skill = _flat_words(_read(_SKILL))
-    assert _DEFINITION in skill, "SKILL.md dropped the shared read definition"
     assert "Reading is two steps" in skill
     assert "search --ref" in skill
     assert _HOOK in skill
-    assert _flat_words(_read(_SKILL_SHIPPED)) == skill, (
-        "the shipped SKILL.md does not carry the same definition")
+    assert 'USAGE.md, "Reading replies"' in skill, "SKILL.md no longer says where the keys are"
+    assert _flat_words(_read(_SKILL_SHIPPED)) == skill, "the shipped SKILL.md differs"
+    for path in (_USAGE, _USAGE_SHIPPED):
+        assert _DEFINITION in _flat_words(_read(path)), f"{path} dropped the read definition"
     tree = ast.parse(_read(_VECTOR))
-    docs = {}
-    for node in tree.body:
-        if isinstance(node, ast.AsyncFunctionDef) and node.name in (
-                "hybrid_search_and_rerank", "record_lineage", "graph_query"):
-            docs[node.name] = _flat_words(ast.get_docstring(node) or "")
-    missing = [name for name in (
-        "hybrid_search_and_rerank", "record_lineage", "graph_query")
-        if _DEFINITION not in docs.get(name, "")
-        or "search --ref" in docs.get(name, "")
-        or "hybrid_search_and_rerank(refs=[" not in docs.get(name, "")
-        or "record_lineage" not in docs.get(name, "")
-        or "graph_query" not in docs.get(name, "")]
-    assert not missing, (
-        f"MCP docstring missing the shared definition: {missing}")
+    docs = {node.name: _flat_words(ast.get_docstring(node) or "")
+            for node in tree.body if isinstance(node, ast.AsyncFunctionDef)}
+    assert _DEFINITION in docs["hybrid_search_and_rerank"], "MCP search dropped the definition"
+    for name in ("record_lineage", "graph_query"):
+        assert "keys that hybrid_search_and_rerank describes" in docs[name], name
+    for name in ("hybrid_search_and_rerank", "record_lineage", "graph_query"):
+        assert "hybrid_search_and_rerank(refs=[" in docs[name], name
+        assert "search --ref" not in docs[name], name
 
 
 def test_f11_constitution_surfaces_share_the_expand_hook():
@@ -242,13 +237,13 @@ def test_f11_mcp_read_docstrings_name_the_two_steps_and_stay_wrapped():
     assert not long_lines, f"MCP read docstring line over the wrap: {long_lines}"
 
 
-def test_f11_skill_says_paths_and_maps_resolve_like_nodes():
-    """F11: SKILL.md still says a path and a map resolve, without saying which nodes that reaches."""
+def test_f11_usage_says_paths_and_maps_resolve_like_nodes():
+    """F11: USAGE.md still says a path and a map resolve, without saying which nodes that reaches."""
     clause = (
         "On /memory/graph, nodes inside paths and maps are resolved like any node. "
         "Only a projected property is not the record."
     )
-    for path in (_SKILL, _SKILL_SHIPPED):
+    for path in (_USAGE, _USAGE_SHIPPED):
         flat = _flat_words(_read(path))
         assert clause in flat, path
         assert "A path and a map resolve." not in flat
