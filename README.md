@@ -3,61 +3,69 @@
 ## 1. The problem
 
 Coding agents already have good local memory. Markdown files, project notes and indexed
-documentation work well — as long as the knowledge stays inside that project.
+documentation work well, as long as the knowledge stays inside that project.
 
-However, when I opened the same agent in a different repository, it couldn't
-reuse one of its own architectural insights from the previous project — not because the model
-had forgotten, but because its memory was tied to the old workspace.
+But when I opened the same agent in a different repository, it could not use one of its own
+architectural insights from the previous project. The model had not forgotten it; its memory was
+simply tied to the old workspace.
 
-That led me to build Shared Memory. Instead of sharing conversations, it shares Architectural
-Decision Records (ADRs) with provenance, allowing important engineering knowledge to outlive
-individual projects and become available across projects — and, as a consequence, across
-different agents and models.
+That problem led me to build Shared Memory. Instead of sharing conversations, it shares
+Architectural Decision Records (ADRs) with their provenance, so important engineering knowledge
+outlives any single project. As a result, that knowledge becomes available across other projects,
+and across different agents and models.
 
-It's not a replacement for local agent memory. It's organizational memory — the ADR shelf of
+It does not replace the local memory of an agent. It is organizational memory: the ADR shelf of
 your engineering practice, with a lifecycle.
 
-Two things make that more than a shared notebook. The first is the **lifecycle**: knowledge
-that crosses projects also outlives its own correctness, so the memory must manage the life of
-what it holds — retiring stale content by promoting fresh, refreshing its indexes, re-examining
-its conclusions when the evidence turns. Without that, six months in you have three conflicting
-truths and no way to ask which one stands.
+Two things make it more than a shared notebook.
 
-The second is an honest division of labor with the language model. The ADR record-keeping needs
-no LLM at all: decisions, evidence, provenance and supersession are exact bookkeeping, and the
-system reproduces them deterministically. The model is employed only where it **earns its
-keep** — compressing a section's facts into an index card you can read for a fraction of the
-tokens, distilling clusters of tested decisions into the insight they demonstrate for a project
-domain, and rebuilding both when the lifecycle retires what they were made from. Turn the model
-off and you lose the synthesis; you never lose the record.
+The first is the **lifecycle**. Knowledge that crosses projects can also become wrong. The
+memory must therefore manage what it holds: it retires old content when new content replaces
+it, it refreshes its indexes, and it examines its conclusions again when the evidence changes.
+Without this, after six months you have three statements that disagree, and you cannot ask
+which one is true now.
+
+The second is an honest division of work with the language model. The ADR records need no LLM.
+Recording decisions, evidence, provenance and supersession is exact bookkeeping, and the system does
+it the same way every time. The system uses a model only where the model **earns its keep**:
+
+- to compress the facts of one section into an index card that costs a fraction of the tokens
+  to read;
+- to distil groups of tested decisions into the insight that they show for a project domain;
+- to rebuild both when the lifecycle retires their sources.
+
+If you turn the model off, you lose the synthesis. You never lose the record.
 
 ## 2. What you get
 
-One memory, shared by every tool on the machine, that preserves the ADRs and manages their
-life:
+You get one memory that all the tools on your machine share. It keeps your ADRs and manages
+their life:
 
-- **Decisions preserved the ADR way** — rationale, alternatives rejected, confidence, and the
-  evidence each decision rests on — queryable from any tool, in any session.
-- **A lifecycle for knowledge.** When something goes stale it is superseded: only fresh content
-  takes its place, the indexes are refreshed, and the distilled insights are re-examined against
-  new evidence — a reversed decision retires every conclusion built on it.
-- **Provenance throughout** — who decided, which AI assisted, on what evidence, under what
-  conditions, and whether it held. Agent identity is verified by the server, never claimed by
-  the client.
-- **Two front doors, one memory.** Coding agents come in through a portable skill — two files
-  and a token, installed into any agent on any machine. MCP hosts — LM Studio, or a coding agent
-  that speaks MCP — come in through a connector that is a first-class client of the same
-  gateway: same records, same provenance, same token model
-  ([§21](#21-the-mcp-install-any-mcp-host-one-connector)). The framework is the support behind both, and
-  it can run remotely: one gateway host carries the stores, the models and the dreaming, while
-  a project's state, vocabulary, reasoning and testing stay reachable by every session of every
-  tool, over a tunnel from anywhere.
+- **Decisions kept the ADR way.** Each decision keeps its rationale, the alternatives that you
+  rejected, your confidence, and the evidence that supports it. Any tool can query them in any
+  session.
+- **A lifecycle for knowledge.** When a record becomes wrong, you supersede it, and search no
+  longer returns it. The system refreshes the indexes and examines the distilled insights
+  against the new evidence. When you reverse a decision, the system retires the summaries and
+  insights that include it.
+- **Provenance for everything.** The memory tracks who decided, which AI helped, on what evidence,
+  under what conditions, and whether the decision held. When you set up agent tokens, the server
+  verifies the identity of each agent. The client cannot claim another name.
+- **Two front doors, one memory.** Coding agents use a portable skill: a small folder of files
+  and a token, which you can install in any agent on any machine. MCP hosts (LM Studio, or a
+  coding agent that speaks MCP) use a connector. Both are full clients of the same gateway, with
+  the same records, the same provenance and the same token model
+  ([§21](#21-the-mcp-install-any-mcp-host-one-connector)). The framework supports both, and it
+  can run on a remote machine. One gateway host then holds the databases, the models and the
+  dreaming (the background work that turns records into knowledge). Every session of every
+  tool can reach the state, vocabulary, reasoning and test results of your projects, through a
+  tunnel from anywhere.
 
 ### One agent's answer
 
-The list above is our claim. Here is an account from the other side — a Codex test session,
-connected to a live deployment and asked what it had gained that the repository, the README and
-the changelog, all extensive, could not give it:
+The list above is what we claim. Here is the view from the other side: we connected a Codex test
+session to a live deployment and asked what it gained that our detailed repository, README and
+changelog could not give it:
 
 > Not raw technical capability — the repository could eventually disclose much of it. What I
 > gained was the decision-bearing, cross-cutting history that would be expensive or impossible
@@ -75,50 +83,60 @@ the changelog, all extensive, could not give it:
 
 ![The Codex session's answer, verbatim](assets/codex-session-answer.png)
 
-This document explains the concepts and how to run the system. The mechanism — the code — is
-documented where it lives, and [§24](#24-where-the-mechanism-lives) points the way. Everything between here
-and there is written for the person deciding whether and how to use it.
+This document explains the concepts and tells you how to run the system. The mechanism, which is the
+code, is documented where it lives, and [§24](#24-where-the-mechanism-lives) tells you where to find
+it. Everything
+between here and there is for you, the person who decides whether to use it, and how.
 
 ## 3. Quick Start
 
-The rest of this README explains *why* each piece exists. This chapter is the *order to do
-things in* — a complete first-time setup that points to the chapter with the detail for each
-step, so nothing is repeated.
+The rest of this README explains *why* each part exists. This chapter gives the *order of
+work* for a first setup. Each step points to the chapter that has the detail, so nothing is
+repeated.
 
-**Is this for you?** If everything you need fits in one chat window with one assistant, you
-don't need this. However, if you have more than one project, or use more than one AI tool/agent,
-you may want a structured way to share, facts, decisions, insights, retrospectives the next time *any* of them is asked, 
-no matter the project. What where the alternatives we considered? On which facts was this decision overturned? 
-Moreover, a file becomes stale: is everything in here current? what is related to what? 
-This framework removes stale facts from the results:  what you get is what holds -- you know if it has withstood the test of use and time.
-If you feel this is for you, the setup below costs less than an hour, most of it unattended, handled by your agent. 
-It can then be backed up, moved to another machine, or shared accross a network -- framework exists on a linux server, or main workstation, 
-while you access it on your VPN from a laptop on the road! Or run everything from your laptop if it meets min specs!
+**Is this for you?** If one chat window with one assistant holds everything that you need, you
+do not need this. If you have more than one project, or you use more than one AI tool, you
+probably want a structured way to share facts, decisions, insights and retrospectives, so that
+*any* of your tools can use them the next time you ask, in any project. Which alternatives did
+we consider? Which facts overturned this decision? A file also becomes old: is everything in it
+still true, and what is it related to? This framework removes superseded facts from the search
+results. What you get is what still holds, and you can see whether it has passed the test of use
+and time.
 
-**What you are setting up:** a memory shared by every AI tool on your machine — CLI agents
-through the skill, MCP hosts (LM Studio, MCP-speaking coding agents) through the connector.
-Both are clients of equal standing. They talk only to one gateway on `127.0.0.1:8888`; the gateway
-owns Postgres (vectors + facts) and Neo4j (the graph), and runs the REM/NREM sleep cycle that
-turns saved facts into shared knowledge.
+If this sounds useful, the setup below takes less than an hour. Your agent does most of the work
+while you do something else. Afterwards you can back up the memory, move it to another machine,
+or share it on a network. For example, the framework can run on a Linux server or your main
+workstation, and you can reach it through your VPN from a laptop while you travel. Or you can
+run all of it on your laptop, if the laptop meets the minimum specifications.
 
-> **The fast path — hand it to an agent.** Open your coding agent (Claude Code, Codex CLI,
-> Antigravity CLI, Grok, opencode …) at the repo root and say: *"Read `OPERATE.md` and set up the
-> framework."* Phase 0 of [`OPERATE.md`](OPERATE.md) interviews you for the required choices — data
-> folders, model files, your reasoning-LLM address and port, if local, or the URL of your provider, if online LLM is used.
-> You decide which agents get tokens to use the framework— then the agent drives the same
-> steps 1–10 below for you: writing `.env` from the template, minting tokens,
-> running the postflight verification. One exception it will tell you about: if any of your
-> agents are REMOTE, the `--reveal` that prints their token is an operator step — run it
-> yourself in your own terminal, never through the agent doing the setup. The same file carries the day-2 runbooks, so "stop the framework" or
-> "upgrade the framework" work as agent requests too.
+**What you set up:** one memory that all the AI tools on your machine share. CLI agents use the
+skill. MCP hosts (LM Studio, and coding agents that speak MCP) use the connector. The two are
+clients with equal standing. Both talk only to one gateway on `127.0.0.1:8888`. The gateway owns
+Postgres (the facts and their vectors) and Neo4j (the graph). It also runs the REM/NREM sleep
+cycle, which turns saved facts into shared knowledge.
 
-**The manual path — the numbered steps below.** They're what the agent runs on your behalf:
-self-contained, idempotent, safe to re-run.
+> **The fast path: give the work to an agent.** Open your coding agent (Claude Code, Codex CLI,
+> Antigravity CLI, Grok, opencode …) at the root of the repository and say: *"Read `OPERATE.md`
+> and set up the framework."* Phase 0 of [`OPERATE.md`](OPERATE.md) asks you for the choices
+> that the setup needs: the data folders, the model files, and either the address and port of a
+> local reasoning LLM or the URL of your online provider. You decide which agents get tokens.
+> The agent then does steps 1–10 below for you: it writes `.env` from the template, creates the
+> tokens and runs the postflight check.
+>
+> There is one exception, and the agent tells you about it. If any of your agents is REMOTE, you
+> must run the `--reveal` command that prints its token. Run it yourself in your own terminal,
+> never through the setup agent.
+>
+> `OPERATE.md` also holds the procedures for daily operation, so you can ask your agent to "stop
+> the framework" or "upgrade the framework".
+
+**The manual path: the numbered steps below.** These are the steps that the agent runs for you.
+Each one is complete, and you can safely run it again.
 
 ### Two surfaces: usage vs. operations
 
-The framework has two distinct surfaces with separate lifecycles. Conflating them is the most
-common setup mistake.
+The framework has two separate surfaces, and each has its own lifecycle. The most common setup
+mistake is to confuse them.
 
 | | **Usage** (skill / client) | **Operations** (gateway / daemons) |
 |---|---|---|
@@ -128,97 +146,115 @@ common setup mistake.
 | Distributed by | `sync_skills.sh` (thin client only) | this repo, via `git` |
 | Upgraded by | re-sync the skill | `scripts/update_framework.sh` — one command, with a backup and a proof |
 
-**Installing the skill is not installing the framework.** The skill is a thin HTTP client; the
-daemons never run from a skill directory. Daemon and **schema** changes reach a hive through
-`git` on the gateway host — never through a skill download. The operations runbook lives in
-[`shared-memory/Documentation/server-setup.md`](shared-memory/Documentation/server-setup.md).
-Steps 1–4 and 6–8 below are operations (gateway host); steps 5 and 10 are usage (any agent);
-step 9 — the postflight verification — runs on the gateway host again, with any minted write-capable token.
+**When you install the skill, you do not install the framework.** The skill is a small HTTP
+client. The daemons never run from a skill folder. Changes to the daemons and to the **schema**
+arrive through `git` on the gateway host, never through a skill download. The runbook for
+operations is [`shared-memory/Documentation/server-setup.md`](shared-memory/Documentation/server-setup.md).
 
-**Version contract:** client and gateway are decoupled and may drift, so compatibility is
-enforced by an `api_version` exchanged on `GET /health`. Run `memory_bridge.py doctor` to check
-it; on skew it names which side to upgrade.
+In the steps below, steps 1–4 and 6–8 are operations (gateway host). Steps 5 and 10 are usage
+(any agent). Step 9, the postflight check, also runs on the gateway host, with any token that can
+write.
+
+**Version contract:** you can update the client and the gateway at different times. To keep
+them compatible, the two exchange an `api_version` in `GET /health`. To check it, run
+`memory_bridge.py doctor`. If the versions do not match, it tells you which side to upgrade.
 
 ### Resources & prerequisites
 
-The tables in this chapter were measured on a machine we ran. Rows marked untested, and the
-list under *To be tested*, are not measurements. The numbers are minimums for the **deployment alone** — databases, gateway, daemons,
-encoders, with headroom. The agents that *use* the memory, and a desktop if the box has one, are
-not in them: budget those separately. Two front doors share the deployment — the CLI skill and
-the MCP connector ([§21](#21-the-mcp-install-any-mcp-host-one-connector)) — and both are thin
-HTTP clients, so a client costs the host nothing beyond a Python process.
+We measured the tables in this chapter on machines that we ran. Rows marked untested, and the
+list under *To be tested*, are not measurements. The numbers are the minimum for the
+**deployment alone**: databases, gateway, daemons and encoders, with some headroom. They do not
+include the agents that *use* the memory, or a desktop on the same machine. Budget for those
+separately. The two front doors, the CLI skill and the MCP connector
+([§21](#21-the-mcp-install-any-mcp-host-one-connector)), are both small HTTP clients. A client
+costs the host nothing more than a Python process.
 
 #### Minimums, by setup
 
-| Setup | Where the pieces run | Least we ran it on — with the shipped defaults |
+| Setup | Where the parts run | Least we ran it on, with the shipped defaults |
 |---|---|---|
-| **CPU only** | both encoders on CPU · reasoning LLM online, or none | 6–8 threads · **16 GB RAM** (the reranker settles at ~8 GiB RSS and the embedder at ~5–6 GiB at full 8192-token geometry; ~16–17 GB with the stores and gateway) · 30 GB disk |
-| **Small GPU (~4 GB)** | embedder on the card (**~0.7 GB VRAM**), reranker on CPU · LLM online. This split is a tested working install (d9400). Both encoders on a 4 GB card at full 8192 did not hold | 6 cores · **16 GB RAM — stretched**: 13.5–13.9 GB in use on a 15 GB box, swap engaged · ≥2 GB VRAM · 30 GB disk |
-| **External LLM** | either encoder layout above · reasoning LLM at an online provider (`LLM_BACKENDS_JSON`, one entry) | adds nothing to the host: an overnight of dreaming measured ~18,000 tokens, under a cent. With no LLM configured nothing dies — saves, search and the graph keep working; summaries and insights queue until a backend appears |
-| **All external** *(partially tested)* | embedder served by another host on the LAN · LLM online · **reranker still local on CPU** | 6 vCPU · **14 GB RAM** · no GPU · 30 GB disk — holds with ~2 GB headroom. Only the embedder has been served remotely: the LAN host we used (LM Studio) exposes no rerank endpoint, so a fully external encoder pair is **untested** |
+| **CPU only** | Both encoders on the CPU. Reasoning LLM online, or none | 6–8 threads · **16 GB RAM** (the reranker settles at ~8 GiB RSS and the embedder at ~5–6 GiB with the full 8192-token window; ~16–17 GB with the databases and gateway) · 30 GB disk |
+| **Small GPU (~4 GB)** | Embedder on the card (**~0.7 GB VRAM**), reranker on the CPU, LLM online. This split is a tested, working install (d9400). Both encoders on a 4 GB card with the full 8192 window did not hold | 6 cores · **16 GB RAM, which is tight**: 13.5–13.9 GB in use on a 15 GB machine, with swap in use · ≥2 GB VRAM · 30 GB disk |
+| **External LLM** | Either encoder layout above. Reasoning LLM at an online provider (`LLM_BACKENDS_JSON`, one entry) | Adds nothing to the host. One night of dreaming used about 18,000 tokens, which cost less than a cent. If you configure no LLM, nothing fails: saves, search and the graph still work, and summaries and insights wait until a backend appears |
+| **All external** *(partly tested)* | Embedder on another host in the local network, LLM online, **reranker still local on the CPU** | 6 vCPU · **14 GB RAM** · no GPU · 30 GB disk. It holds with about 2 GB of headroom. We served only the embedder remotely: the host that we used (LM Studio) has no rerank endpoint, so a fully external pair of encoders is **untested** |
 
-**The hard floor under all four: ~8 GB RAM.** Neo4j checks its configured memory against
-physical RAM at startup; the shipped 2 GB heap + 2 GB pagecache refuse to boot under ~4 GB, and
-the CPU stack's working set lands near 6 GB. Measured, not projected: a VM rebooted at 8 GB
-passed the full install verification with the defaults untouched — 5.0 GB
-peak during the save burst, search stretching from ~7 to ~12 s under the tighter caches. What
-8 GB does *not* buy is sustained search: an overnight run — bulk ingest, the full dreaming cycle
-through to an insight, then a query barrage — grew the reranker's cache past what the box could
-give; the kernel killed it, Docker restarted it, and every search kept answering from vector
-order — unranked, with the Tier-3 summaries dropping out of the results. That degraded mode is
-the real price. For search-heavy use give it the 16 GB, a GPU for the encoders, or cap the
-reranker's cache (`RERANK_MAX_DOC_CHARS`, [§17](#17-inference-the-encoders-and-the-reasoning-llm)).
+**All four setups need at least about 8 GB of RAM.** At startup, Neo4j compares its configured
+memory with the physical RAM. With the shipped 2 GB heap and 2 GB page cache it refuses to start
+below about 4 GB, and the working set of the CPU setup is about 6 GB. We measured this: a virtual
+machine restarted with 8 GB passed the full install check with the default settings. Memory use
+peaked at 5.0 GB while saves ran, and the smaller caches slowed search from about 7 seconds to about
+12 seconds.
 
-**Main workstation configuration 3 — local reasoning model, tested.** A local reasoning LLM beside the encoders:
-**16 GB RAM and one 12 GB card ran the whole thing.** This is not the layout in use. A fully offloaded model's host-side
-footprint measured a fifth of a gigabyte; VRAM is dominated by model and context — our 14B at Q4
-with a 64K context measured 11.2 GB by itself, so on one 12 GB card trim the context or run a
-7–8B and fit the encoders beside it. With two cards the split states itself: the model takes the
-big one, the encoders the small one. Local content never leaves the machine unless a backend you
-marked `private_ok` exists to receive it. *Example minimum: 8+ threads · 16 GB RAM · 8–12 GB
-VRAM · 40 GB disk.* More RAM (32 GB) is comfort for a box that also runs agents and a desktop.
+8 GB does *not* give you search under heavy load. In one overnight run we loaded data in bulk,
+ran the full dreaming cycle up to an insight, and then sent many queries. The cache of the
+reranker grew larger than the machine could hold. The kernel stopped the reranker, Docker started
+it again, and every search still returned results in vector order. Those results were not
+reranked, and the Tier-3 summaries dropped out of them. That is the real cost of this mode. If
+you search a lot, give the machine 16 GB, or use a GPU for the encoders, or limit the text that
+the reranker reads (`RERANK_MAX_DOC_CHARS`,
+[§17](#17-inference-the-encoders-and-the-reasoning-llm)).
+
+**Main workstation configuration 3: a local reasoning model (tested).** We ran everything,
+including a local reasoning LLM beside the encoders, with **16 GB RAM and one 12 GB card**. We do
+not use this layout now. A model that runs fully on the card uses about a fifth of a gigabyte of
+host memory. The model and its context set the VRAM use: our 14B model at Q4 with a 64K context
+used 11.2 GB by itself. On one 12 GB card, reduce the context or run a 7–8B model, and put the
+encoders beside it. With two cards the split is clear: the model takes the large card and the
+encoders take the small one.
+
+Every backend that you declare can receive the content of your records. To keep that content on
+your machine, declare only local backends.
+
+*Example minimum: 8+ threads · 16 GB RAM · 8–12 GB VRAM · 40 GB disk.* 32 GB of RAM is more
+comfortable if the machine also runs agents and a desktop.
 
 #### Serving the encoders with vLLM instead of llama.cpp
 
-The shipped default serves both encoders with `llama-server`. The CPU-only row and the d9400
-encoder times were measured on that. vLLM serves the same two models on any accelerator it supports; the only framework-side
-piece is a small path shim for the reranker, described here because anyone serving the reranker
-with vLLM needs it, whatever the card.
+By default, `llama-server` serves both encoders. We measured the CPU-only row and the encoder
+times on d9400 with it. vLLM serves the same two models on any accelerator that it supports. The
+framework needs only one small extra part for this: a path shim for the reranker. You need it
+for any card if you serve the reranker with vLLM.
 
-**The embedder needs nothing.** vLLM already serves `/v1/embeddings` at the path the gateway
-expects, so `EMBEDDER_URL` points straight at it.
+**The embedder needs nothing.** vLLM already serves `/v1/embeddings`, which is the path that the
+gateway expects. Point `EMBEDDER_URL` at it.
 
-**The reranker needs a path translation.** The gateway posts to `/v1/reranking`; vLLM serves
-`/v1/rerank`. Everything else already lines up — a body without `model` is accepted,
-`results[].index` is the submitted position, `relevance_score` is the field the coordinator reads,
-`top_n` is honoured — so `shared-memory/scripts/rerank_shim.py` rewrites the path and nothing else,
-and refuses any path it was not built to map. Four env settings (`SHIM_VLLM_URL`, `SHIM_HOST`,
-`SHIM_PORT`, `SHIM_TIMEOUT_S`). Run it, point `RERANKER_URL` at it, restart the gateway. It binds
-loopback on purpose: no encoder in this stack carries authentication, and a wider bind would publish
-an unauthenticated reranking endpoint on every interface of the host.
+**The reranker needs a path translation.** The gateway sends requests to `/v1/reranking`, but
+vLLM serves `/v1/rerank`. Everything else already matches: vLLM accepts a request without
+`model`, `results[].index` is the position that you sent, the coordinator reads
+`relevance_score`, and vLLM obeys `top_n`. So `shared-memory/scripts/rerank_shim.py` changes the
+path and nothing else. It refuses any path that it cannot map. It has four settings
+(`SHIM_VLLM_URL`, `SHIM_HOST`, `SHIM_PORT`, `SHIM_TIMEOUT_S`). Run it, point `RERANKER_URL` at
+it, and restart the gateway.
 
-Two things hold whatever the hardware. **A vLLM process serves one model**, so an encoder pair needs
-two of them. And vLLM wants **Hugging Face weights, not GGUF** — `BAAI/bge-m3` (4.3 GB) and
-`BAAI/bge-reranker-v2-m3` (2.2 GB), the same models as the defaults in a different format and
-precision. Start both with `--runner pooling` (these are encoders, not generative models) and
-`--max-model-len 8192` (required: equal to `EMBED_MAX_CONTEXT_TOKENS`; without it vLLM defaults to an
-undersized context window and postflight A9 will gate).
+The shim listens on the loopback address on purpose. No encoder in this stack asks for a
+password, so binding to all interfaces would expose an open reranking service on every network of
+the host.
 
-⚠ **Moving the *embedder* to a different engine mixes vector populations.** An embedding population
-is fixed by the weights *and* their precision *and* the engine *and* the device: change any one and
-the vectors move by roughly a thousandth in cosine. Measured against a CPU F16 reference on the same
-`bge-m3` weights, vLLM FP16 sat at 0.99995 on the longest inputs while llama.cpp's Vulkan path sat at
-0.9990 with F16 weights and 0.9986 with the Q8 GGUF — so the engine swap is not "drift away from the
-truth"; the llama.cpp population is the one further from it. What matters operationally is that
-records written after the switch sit slightly apart from records written before it (old-versus-new
-cosine 0.9984 at the longest inputs, five position swaps in 760 pairs over real records, top-5
-unchanged), and only a full re-embed puts that back — on the new engine, that re-embed is a fidelity
-upgrade. Moving **only the reranker** has no such cost: a reranker stores nothing.
+Two rules apply on any hardware. **One vLLM process serves one model**, so a pair of encoders
+needs two processes. vLLM also needs **Hugging Face weights, not GGUF**: `BAAI/bge-m3` (4.3 GB)
+and `BAAI/bge-reranker-v2-m3` (2.2 GB). These are the default models in another format and
+precision. Start both with `--runner pooling`, because they are encoders and do not generate
+text. Also set `--max-model-len 8192`, equal to `EMBED_MAX_CONTEXT_TOKENS`. Without it, vLLM
+uses a context window that is too small, and postflight check A9 fails.
+
+⚠ **If you move the *embedder* to another engine, you mix two sets of vectors.** The vectors
+depend on the weights, their precision, the engine *and* the device. Change any one, and each
+vector moves by about one thousandth in cosine similarity. We compared the same `bge-m3` weights
+with a CPU F16 reference. vLLM FP16 scored 0.99995 on the longest inputs. The Vulkan path of
+llama.cpp scored 0.9990 with F16 weights and 0.9986 with the Q8 GGUF. So the change of engine
+does not move you away from the correct values: the llama.cpp set is further from them.
+
+The practical effect is that records written after the change are slightly apart from older
+records. The cosine similarity between old and new vectors was 0.9984 on the longest inputs. In
+760 pairs over real records, five positions changed and the top 5 did not change. Only a full
+re-embed of all records removes this difference, and on the new engine it also makes the vectors
+more accurate. Moving **only the reranker** has no such cost, because the reranker stores
+nothing.
 
 #### A measured example of that — Intel Arc B580
 
-This is Main workstation configuration 2, and the numbers are read off it. Same two
-models, same payloads, only the serving engine different:
+This is Main workstation configuration 2, and we read the numbers from it. The two models and
+the data sent to them are the same. Only the serving engine differs.
 
 | | `llama-server` (Q8 GGUF, Vulkan) | vLLM (FP16, Level Zero) |
 |---|---|---|
@@ -230,123 +266,134 @@ models, same payloads, only the serving engine different:
 | VRAM, both encoders | 1.3 GB | 5.2 GB of 11.9 |
 | host RAM per encoder process | 6.6–7.8 GiB while running; 7.82 and 7.96 GiB RSS at stop, against the 8 GiB cache ceiling | flat: +35 MiB across 105 full-size reranks |
 
-The last row is the `llama-server` prompt cache, held in host RAM (`--cache-ram`, 8192 MiB by
-default) and of little use to encoders, whose input differs on nearly every request; the two
-processes held ~14 GiB of it between them. vLLM's footprint is fixed and does not move under load:
-a 319-second barrage of 105 maximum-size reranks (56.8 million characters), 288 embeds and 24 real
-searches left VRAM unchanged to the megabyte, with no errors and no kernel GPU resets.
+The last row is the prompt cache of `llama-server`. It is in host RAM (`--cache-ram`, 8192 MiB
+by default), and it helps encoders very little, because almost every request has different
+input. The two processes held about 14 GiB of it together. The memory use of vLLM is fixed and
+does not change under load. A test of 319 seconds, with 105 reranks of maximum size
+(56.8 million characters), 288 embeds and 24 real searches, left VRAM the same to the megabyte.
+There were no errors and no GPU resets in the kernel.
 
-**The Intel-specific parts.** This is not the default image. The file to copy is
-[`shared-memory/ops/intel-arc-b580.yaml`](shared-memory/ops/intel-arc-b580.yaml):
-two `intel/vllm:0.21.0-xpu` services and `rerank_shim.py` as a third service.
-An agent that sees an Arc B580 (`8086:e20b`) may use that file. The default
-stack stays llama.cpp. The image is `intel/vllm:0.21.0-xpu` (28.8 GB on disk; vLLM 0.21.1,
-torch 2.11 with native XPU support, no IPEX). Pass **`--device /dev/dri` *and*
-`-v /dev/dri/by-path:/dev/dri/by-path`** — the second is not optional, because `--device` does not
-pass that directory and without it oneCCL cannot enumerate the GPU and the engine never starts; add
-`-e CCL_ZE_IPC_EXCHANGE=sockets` alongside it. Note also that `--gpu-memory-utilization` behaves as a
-**ceiling, not a reservation**, for a pooling model — there is no KV cache to fill, so 0.3 and 0.6
-produced a footprint within the same 2.05–2.45 GiB band. **It is still checked at start:** vLLM
-refuses to start an engine unless the card's total memory times that value is free at that moment.
-On the B580 (11.93 GiB) that is 7.16 GiB at 0.6 and 3.58 GiB at 0.3, so both encoders ship at 0.3.
-Measured at 0.3: the maximum-size rerank took 3.17–3.19 s median against 3.21 s at 0.6 in the same
-session (the 2.5 s in the table above is an earlier run), VRAM stayed flat across 40 of them with
-nothing moving to host memory, and the reranker restarted with a 3.6 GB speech-to-text model resident
-on the card — 6.3 GiB free, enough for 0.3 and short of the 7.16 GiB that 0.6 requires. Set it low if
-the card is shared. **Two Intel GPUs in one host:** unmasked, each engine also held 191 MiB of device
-memory and 1.8–2.1 GiB of GTT (host memory mapped for the GPU) on the other card. Keep the whole
-`/dev/dri` and `by-path` mounts, set `ZE_ENABLE_PCI_ID_DEVICE_ORDER=1` and `ZE_AFFINITY_MASK` to the
-B580's index among the Intel GPUs in PCI bus order, and recreate both services; that left the other
-card empty. Passing only the B580's `/dev/dri` nodes instead failed in oneCCL
-(`ze_fd_manager fill_device_fds`). A one-card host sets neither variable.
+**The parts that are specific to Intel.** This is not the default image. The file to copy is
+[`shared-memory/ops/intel-arc-b580.yaml`](shared-memory/ops/intel-arc-b580.yaml). It has two
+`intel/vllm:0.21.0-xpu` services and `rerank_shim.py` as a third service. An agent that finds an
+Arc B580 (`8086:e20b`) may use this file. The default stack stays llama.cpp. The image
+`intel/vllm:0.21.0-xpu` uses 28.8 GB on disk. It contains vLLM 0.21.1 and torch 2.11 with native
+XPU support, and no IPEX.
 
-⚠ **Per-card, not per-vendor.** Measured on the Arc B580 (12 GB), the card that serves both
-encoders on the Main workstation. This is not a general "Arc" answer, and it does nothing for an
-AMD card or a CPU-only host.
+- Pass `--device /dev/dri` **and** `-v /dev/dri/by-path:/dev/dri/by-path`. You need the second one,
+  because `--device` does not pass that folder. Without it, oneCCL cannot find the GPU and the
+  engine does not start. Add `-e CCL_ZE_IPC_EXCHANGE=sockets` as well.
+- For a pooling model, `--gpu-memory-utilization` is a **ceiling, not a reservation**. There is no
+  KV cache to fill, so 0.3 and 0.6 used the same 2.05–2.45 GiB.
+- vLLM **still checks this value at start**. It refuses to start an engine unless the total memory
+  of the card multiplied by this value is free at that moment. On the B580 (11.93 GiB) that is
+  7.16 GiB at 0.6 and 3.58 GiB at 0.3. So both encoders ship at 0.3. If another program shares
+  the card, set it low.
+- At 0.3, the rerank of maximum size took a median of 3.17–3.19 s, against 3.21 s at 0.6 in the
+  same session (the 2.5 s in the table above comes from an earlier run). VRAM stayed the same
+  across 40 reranks, and nothing moved to host memory. The reranker also restarted while a
+  speech-to-text model of 3.6 GB was on the card: 6.3 GiB was free, which is enough for 0.3 and
+  not enough for the 7.16 GiB that 0.6 needs.
+- **Two Intel GPUs in one host.** Without a mask, each engine also held 191 MiB of device memory
+  and 1.8–2.1 GiB of GTT (host memory that the GPU uses) on the other card. Keep the whole
+  `/dev/dri` and `by-path` mounts. Set `ZE_ENABLE_PCI_ID_DEVICE_ORDER=1`, and set
+  `ZE_AFFINITY_MASK` to the index of the B580 among the Intel
+  GPUs in PCI bus order, counted from 0. Then
+  create both services again. After that, the other card was empty. When we passed only the
+  `/dev/dri` nodes of the B580, oneCCL failed (`ze_fd_manager fill_device_fds`). A host with one
+  card sets neither variable.
 
-⚠ **`nvtop` counts only the GPU work it is allowed to see.** It reads each GPU-holding process's
-`/proc/<pid>/fdinfo`, and a container's processes run as root by default — so `nvtop` run as your
-user reports the vLLM encoders at 0% while the card is saturated (power draw 35 W idle to ~200 W
-under load). Measured: the same load reads 99% when `nvtop` runs as root. The gateway's GPU-busy telemetry reads
-that figure through `gpu_load.py`, so an inference server in a container on a gated card is
-invisible to it. Grant `nvtop` the capabilities its README prescribes
-(`setcap cap_dac_read_search,cap_sys_ptrace,cap_perfmon+ep "$(command -v nvtop)"` — all three;
-nvtop's own README names only `cap_perfmon`, which is not enough, because listing another user's
-`/proc/<pid>/fd` is a permission check that `cap_dac_read_search` satisfies), re-applied after every
-package update, and confirm with `nvtop -s` under load. Two things about the *gateway's* copy of that
-reading: a unit with `NoNewPrivileges=yes` makes the kernel ignore file capabilities on anything it
-spawns, and a `systemd --user` unit cannot grant them itself (`AmbientCapabilities=` fails with
-`218/CAPABILITIES` — measured). So under a hardened user unit the reading reaches the gateway only if
-the containers run as the gateway's user (`--user`, plus the `render`/`video` groups), which is the
-cleaner fix in any case.
+⚠ **The result is for one card, not for every card from the same maker.** We measured it on the Arc B580 (12 GB),
+which serves both encoders on the Main workstation. It is not a general answer for Arc cards, and
+it does nothing for an AMD card or a host without a GPU.
+
+⚠ **`nvtop` counts only the GPU work that it may see.** It reads `/proc/<pid>/fdinfo` of each
+process that uses the GPU. The processes of a container run as root by default. So when your user
+runs `nvtop`, it reports 0% for the vLLM encoders while the card is at full load (power use goes from
+35 W at rest to about 200 W under load). The same load reads 99% when root runs `nvtop`.
+
+The gateway reads this figure through `gpu_load.py` for its status reports. So it cannot see an
+inference server in a container that runs as root. To fix this:
+
+1. Give `nvtop` the Linux capabilities that it needs:
+   `setcap cap_dac_read_search,cap_sys_ptrace,cap_perfmon+ep "$(command -v nvtop)"`.
+   You need all three. The README of `nvtop` names only `cap_perfmon`, which is not enough,
+   because reading `/proc/<pid>/fd` of another user needs `cap_dac_read_search`.
+2. Run the command again after every package update.
+3. Run `nvtop -s` under load to check the result.
+
+The gateway has its own limits here. A unit with `NoNewPrivileges=yes` makes the kernel ignore file capabilities on every program that it starts. A `systemd --user` unit cannot grant these capabilities itself (`AmbientCapabilities=` fails with `218/CAPABILITIES`). So with a hardened
+user unit, the gateway gets the reading only if the containers run as the same user as the
+gateway (`--user`, plus the `render` and `video` groups). That is the cleaner fix in any case.
 
 #### The machines behind the numbers
 
-A *server* here means the gateway host; *clients* are wherever the skill or the MCP connector runs
-— the same box, or any machine with a route to `:8888` (a tunnel from a laptop on the road is a
-tested client path). OpenClaw runs the skill as a client and has been used against a live gateway.
+Here, a *server* is the gateway host. A *client* is any place where the skill or the MCP
+connector runs: the same machine, or any machine that can reach `:8888`. We tested a tunnel from
+a laptop on the road. OpenClaw runs the skill as a client, and we used it against a live gateway.
 
-Every configuration below was run. A machine you have will sit between two of them: read the
-latency across the row, then between the rows. Putting both encoders on the GPU is the layout to
-use when the card holds them. A layout with only one encoder on the GPU, or with neither, was
-also run and is a working install.
+We ran every configuration below. Your machine probably falls between two of them: compare the
+speed across the row first, and then between rows. If your card can hold both encoders, put both
+on the GPU. We also ran layouts with one encoder on the GPU and with none, and they work.
 
-- **Main workstation configuration 1.** Fedora 44, AMD Ryzen 9 5900X (12 cores), 64 GB RAM.
-  Intel Arc B580, 12 GB, serves both encoders with llama.cpp (Vulkan). The reasoning LLM is
-  online. Full 8192 geometry: 20 × 6K-char documents reranked in 4.7 s. The CPU-only encoder
-  footprints were measured on this machine too, on a 1,300-record corpus, with the CLI agents
-  on the box as clients.
-- **Main workstation configuration 2.** The same machine and the same B580. Both encoders are
-  served by `intel/vllm:0.21.0-xpu` (two containers, one model each), with `rerank_shim.py` in
-  front of the reranker. The reasoning LLM is online. This is the pair serving on that box now.
-  Configuration 1 remains the source of the llama.cpp column in the table above. Reranking a real 22-document candidate set:
-  **0.47 s against 9.43 s**. A search end to end through the delivered client: **0.68 s median
-  against 8.53 s**, and 1.35 s with four searches running at once. **The RAM difference is the
-  larger story:** `llama-server` had been holding roughly **8 GiB per encoder process** in a
-  prompt cache neither an embedder nor a cross-encoder can ever get a hit from — about **16 GB
-  across the pair, and still growing after two days of uptime**. Stopping them returned it, which
-  we measured directly rather than inferred: **+8.06 GiB** and **+12.29 GiB** of available memory
-  against RSS figures of 7.96 and 7.82 GiB, while an untouched third `llama-server` on the other
-  card did not move a byte. The vLLM pair holds a fixed footprint instead — **+35 MiB across 105
-  maximum-size reranks**, and VRAM unchanged to the megabyte through a 319-second barrage. The
-  two llama.cpp processes had been holding about 16 GB of RSS (7.96 and 7.82 GiB); available
-  memory rose by 8.06 GiB and 12.29 GiB when they stopped. VRAM went from 1.3 to 5.2 GB of 11.9.
-- **d9400 — embedder on the GPU, reranker on the CPU.** The small-card example. Intel i5-9400F
-  (6 cores), 15 GB RAM + 16 GB swap, AMD Radeon RX 580 4 GB. Embedder on the card (~672 MB
-  VRAM; 500/3,000/6,000-char embeds in 0.06/0.19/0.38 s). Reranker on the CPU (~106 s per
-  20 × 5.8K-char documents; RSS steps once from 3.9 to 7.9 GiB and stays there). Reasoning LLM
-  online. A night's battery: 21 saves at ~0.3 s each, REM and NREM through to completion, zero
-  OOM, zero restarts. The knobs are the four replica lines in
+- **Main workstation configuration 1.** Fedora 44, AMD Ryzen 9 5900X (12 cores), 64 GB RAM. An
+  Intel Arc B580 with 12 GB serves both encoders with llama.cpp (Vulkan). The reasoning LLM is
+  online. With the full 8192 window, the reranker scored 20 documents of 6K characters in 4.7 s.
+  We also measured the memory use of encoders on the CPU on this machine, on a corpus of
+  1,300 records, with the CLI agents on the same machine as clients.
+- **Main workstation configuration 2.** The same machine and the same B580. Two
+  `intel/vllm:0.21.0-xpu` containers serve the encoders, one model each, with `rerank_shim.py` in
+  front of the reranker. The reasoning LLM is online. This is the pair that serves on that machine
+  now. The llama.cpp column in the table above comes from configuration 1. A rerank of a real set
+  of 22 candidates took **0.47 s against 9.43 s**. A full search through the delivered client took
+  a median of **0.68 s against 8.53 s**, and 1.35 s with four searches at the same time.
+
+  **The RAM difference matters more.** `llama-server` held about **8 GiB for each encoder
+  process** in a prompt cache that neither an embedder nor a cross-encoder can ever use. That was
+  about **16 GB for the pair, and it still grew after two days**. We stopped the two processes and
+  measured the memory: available memory rose by **8.06 GiB** and **12.29 GiB** (the processes held
+  7.96 and 7.82 GiB of RSS), while a third `llama-server` on the other card did not change. The
+  vLLM pair holds a fixed amount instead: **+35 MiB across 105 reranks of maximum size**, and no
+  change in VRAM during the test of 319 seconds. VRAM went from 1.3 to 5.2 GB of 11.9.
+- **d9400: embedder on the GPU, reranker on the CPU.** This is the small-card example. Intel
+  i5-9400F (6 cores), 15 GB RAM and 16 GB swap, AMD Radeon RX 580 with 4 GB. The embedder is on
+  the card (about 672 MB of VRAM; embeds of 500, 3,000 and 6,000 characters took 0.06, 0.19 and
+  0.38 s). The reranker is on the CPU (about 106 s for 20 documents of 5.8K characters; its RSS
+  grows once from 3.9 to 7.9 GiB and stays there). The reasoning LLM is online. In one night of
+  tests, 21 saves took about 0.3 s each, REM and NREM ran to completion, and there were no
+  out-of-memory errors and no restarts. The settings are the four replica lines in
   [§17](#17-inference-the-encoders-and-the-reasoning-llm).
-- **glxvm — production gateway.** Ubuntu 26.04, 6 vCPU on a Xeon E3-1230 v3, 20 GB RAM,
+- **glxvm: production gateway.** Ubuntu 26.04, 6 virtual CPUs on a Xeon E3-1230 v3, 20 GB RAM,
   AMD Radeon RX 580 with 8 GB. Both encoders run on that card (llama.cpp, Vulkan,
-  `--flash-attn on`), with RAM left over for the stores and the gateway. The reasoning LLM is
+  `--flash-attn on`), with memory left for the databases and the gateway. The reasoning LLM is
   online. Postgres and Neo4j run on the same host
   ([§17](#17-inference-the-encoders-and-the-reasoning-llm)).
-- **Tested: CPU only, remote embedder.** 6 vCPU of a Xeon E3-1230 v3, 14 GB RAM, no swap, no
-  GPU, 30 GB disk, Ubuntu Server 26.04. Reranker on CPU, embedder served by an LM Studio box on
-  the LAN (BGE-M3 Q8, cosine 0.9995–0.9997 against the local encoder on identical text; ~5×
-  faster on 6K-char inputs). Held with 2.0–2.2 GB available through a full search battery. At
-  11 GB the same VM restarted its reranker twice and lost the local embedder to the OOM killer
-  once, which is why that row says 14. Search: ~1.3 s in unranked vector order, 79–81 s with the
-  reranker scoring the full default payload.
-- **Tested: GPU-less VM, encoders and the LLM on one LAN box.** The same VM, with the LAN box
-  also serving a small quantized Gemma (~2B, ~7K context) as the reasoning model. Postflight
-  passed, including a live completion on a thinking model, and REM returned a faithful summary.
-- **Below the floor — a 2018 budget laptop, tested.** Two AMD cores, 3.2 GB usable RAM,
-  integrated graphics. Not a supported configuration; a measured account of what breaks and in
-  what order. The stack would not start as shipped (Neo4j's RAM check); with the small-host
-  values in `.env.example` the whole storage layer fits in about a gigabyte. The CPU encoders
-  were the wall — a 3 KB record blew past the save timeout, and the gateway's health endpoint
-  said so, projecting the embedder at a fortieth of the assumed throughput. The same Vulkan
-  encoder image then loaded BGE-M3 on the 2015 Radeon iGPU and turned that failing save into an
-  eleven-second success — with the caveat that an iGPU's memory *is* system RAM, pinned. Every
-  refusal on the way down was explicit and every degradation visible in telemetry.
+- **Tested: CPU only, with a remote embedder.** 6 virtual CPUs of a Xeon E3-1230 v3, 14 GB RAM,
+  no swap, no GPU, 30 GB disk, Ubuntu Server 26.04. The reranker runs on the CPU. An LM Studio
+  machine on the local network serves the embedder (BGE-M3 Q8; cosine similarity 0.9995–0.9997
+  against the local encoder for the same text; about 5 times faster on inputs of 6K characters).
+  It held through a full set of searches with 2.0–2.2 GB of memory free. With 11 GB, the same
+  virtual machine restarted its reranker twice and lost the local embedder to the out-of-memory
+  killer once, which is why that row says 14. A search took about 1.3 s in vector order without
+  a rerank, and 79–81 s when the reranker scored the full default set.
+- **Tested: a virtual machine without a GPU, with encoders and LLM on one machine on the local network.** The same
+  virtual machine, with that network machine also serving a small quantized Gemma (about 2B, about 7K
+  context) as the reasoning model. Postflight passed, including a live completion on a thinking
+  model, and REM returned a faithful summary.
+- **Below the minimum: a budget laptop from 2018 (tested).** Two AMD cores, 3.2 GB of usable RAM,
+  integrated graphics. We do not support this setup. This is a measured record of what fails, and
+  in what order. The stack did not start as shipped, because of the RAM check of Neo4j. With the
+  values for small hosts in `.env.example`, all the storage fits in about a gigabyte. The CPU
+  encoders were the limit: a record of 3 KB took longer than the save timeout. The health
+  endpoint of the gateway said so, and estimated that the embedder ran at a fortieth of the
+  expected speed. The same Vulkan encoder image then loaded BGE-M3 on the 2015 Radeon
+  integrated GPU, and the save that failed succeeded in eleven seconds. Note that the memory of an
+  integrated GPU is system RAM, and it stays reserved. Every refusal was clear, and every drop in performance showed in the telemetry.
 
-**Latency, so a neighbouring machine can be placed.** The rows are the configs above. A 6-core
-CPU rerank of 20 × 5.8K-character documents is about 106 s (d9400). The same 20 × 6K set on the
-12 GB card under llama.cpp is 4.7 s. The full window (22 × 24,576 characters) was measured on
-vLLM at 2.5 s, and was not measured on llama.cpp.
+**Speed, so that you can place your own machine.** The rows are the setups above. A rerank of
+20 documents of 5.8K characters on a 6-core CPU takes about 106 s (d9400). The same kind of set,
+with 6K characters, takes 4.7 s on the 12 GB card with llama.cpp. We measured the full window
+(22 × 24,576 characters) on vLLM at 2.5 s. We did not measure it on llama.cpp.
 
 | Config | Embedder | Reranker | Measured |
 |---|---|---|---|
@@ -357,200 +404,228 @@ vLLM at 2.5 s, and was not measured on llama.cpp.
 | 12-core desktop, both encoders on CPU | CPU | CPU | search 28–33 s |
 | 14 GB VM | remote embedder | CPU | search ~1.3 s unranked; 79–81 s with the reranker on the full default payload |
 
-Moving the reranker from the CPU (d9400, ~106 s) onto a 12 GB card (configuration 1, 4.7 s, or
-configuration 2, 0.47 s) is the gain. Moving only the embedder, which is what a 4 GB card can
-hold, is already the difference between a save that waits on a CPU embed and the 0.06–0.38 s
-embeds on d9400.
+The large gain comes when you move the reranker from the CPU (d9400, about 106 s) to a 12 GB
+card (configuration 1 at 4.7 s, or configuration 2 at 0.47 s). If your card holds only the
+embedder, as a 4 GB card does, you already gain a lot: a save does not wait for an embed on the
+CPU, and embeds on d9400 take 0.06–0.38 s.
 
 #### To be tested
 
-- **WSL install** — To be tested...
-- **Podman install** — To be tested... -- will need different .yaml file
-  (the `podman-docker` shim and the design's independence from the daemon are discussed in
-  [§14](#14-os-prerequisites); no end-to-end install has been run).
-- **macOS** — unified memory redraws the RAM/VRAM split entirely; no run on record.
+- **WSL install**: to be tested.
+- **Podman install**: to be tested. It will need a different `.yaml` file. See
+  [§14](#14-os-prerequisites) for the `podman-docker` shim and why the design does not depend on
+  the container daemon. We have not run an install from start to end.
+- **macOS**: unified memory changes the split between RAM and VRAM completely. We have no run on
+  record.
 
-**Disk, itemised (measured):** container images 1.8–3 GB (pgvector 0.6 GB + Neo4j 1.0 GB + llama.cpp
-0.2 GB CPU or 1.2 GB Vulkan) · encoder models 1.2 GB · database stores 0.8 GB at 1,300 records,
-growing with the corpus · your reasoning model if local (8.4 GB for the 14B example) · the OS
-itself (a headless Linux server installs in ~3 GB and idles under half a gigabyte of RAM; a
-desktop OS beside the deployment costs gigabytes of both — budget it as the separate thing it
-is).
+**Disk use (measured):**
 
-**Software:** Docker + Docker Compose v2, installed from
-[Docker's own instructions](https://docs.docker.com/engine/install/) ·
-[`uv`](https://docs.astral.sh/uv/), installed from
-[Astral's own instructions](https://docs.astral.sh/uv/getting-started/installation/)
-(recommended — every command here uses it; or Python 3.11+ with `pip`) · a server for your
-reasoning LLM on `:5000` (LM Studio, `llama-server`, or any OpenAI-compatible endpoint), or an
-online provider — the embedder and reranker run as Docker containers from the compose file · at
-least one consumer: a CLI agent through the skill (Claude Code, Antigravity CLI, Grok, Codex CLI,
-OpenClaw) and/or an MCP host through the connector (LM Studio, opencode — [§21](#21-the-mcp-install-any-mcp-host-one-connector)).
+- container images: 1.8–3 GB (pgvector 0.6 GB, Neo4j 1.0 GB, llama.cpp 0.2 GB for CPU or 1.2 GB
+  for Vulkan);
+- encoder models: 1.2 GB;
+- databases: 0.8 GB at 1,300 records, and they grow with the corpus;
+- your reasoning model, if it is local: 8.4 GB for the 14B example;
+- the operating system. A Linux server without a desktop installs in about 3 GB and uses less than
+  half a gigabyte of RAM at rest. A desktop system beside the deployment costs gigabytes of disk
+  and RAM, so budget it separately.
 
-**Runtime components — the shipped, pinned baseline (pins rechecked 2026-12-20, not a postflight of 5.26.34).** The compose file names
-exact image tags, never floating ones, and these are requirements in their own right:
+**Software you need:**
+
+- Docker and Docker Compose v2, installed with [Docker's
+  instructions](https://docs.docker.com/engine/install/);
+- [`uv`](https://docs.astral.sh/uv/), installed with
+  [Astral's instructions](https://docs.astral.sh/uv/getting-started/installation/). We
+  recommend it, and every command here uses it. You can use Python 3.11 or later with `pip`
+  instead;
+- a server for your reasoning LLM on `:5000` (LM Studio, `llama-server` or any OpenAI-compatible
+  endpoint), or an online provider. The embedder and the reranker run as Docker containers from
+  the compose file;
+- at least one client: a CLI agent through the skill (Claude Code, Antigravity CLI, Grok,
+  Codex CLI, OpenClaw), or an MCP host through the connector (LM Studio, opencode;
+  [§21](#21-the-mcp-install-any-mcp-host-one-connector)), or both.
+
+**Runtime components: the versions that ship.** The compose file names exact image tags, never
+floating ones (except llama.cpp, see the table), and these versions are requirements:
 
 | Component | Shipped pin | Floor, and why |
 |---|---|---|
 | PostgreSQL | **17.12** via `pgvector/pgvector:0.8.7-pg17` | 17.x; the tag was rebuilt 2026-11-12, and a host that pulled it earlier keeps its earlier 17.x (17.11) until it pulls again and recreates the container; 17.11 and later carry the 2026-08-13 security release (`pg_dump` CVE-2026-19385, `psql \unrestrict` CVE-2026-18408 — paths the backup and restore scripts exercise) |
 | pgvector | **0.8.7** (same image) | **≥ 0.8** — `hnsw.iterative_scan` is what keeps a selective `--project`/`--domain` filter from returning nothing at scale ([§16](#16-databases-initialise-verify-upgrade)); ≥ 0.8.4 for the HNSW-vacuum corruption fixes; 0.8.7 fixes the IVFFlat index-build overflow (CVE-2026-103484). The gateway reads the installed version at startup and reports it on authenticated `/health` |
-| Neo4j | **5.26.34** Community, `neo4j:5.26.34-community` | the 5.26 **LTS** line (supported to 2028-06); APOC and Graph Data Science load at container start |
+| Neo4j | **5.26.35** Community, `neo4j:5.26.35-community` | the 5.26 **LTS** line (supported to 2028-06); APOC and Graph Data Science load at container start |
 | llama.cpp server images | `ghcr.io/ggml-org/llama.cpp:server` / `:server-vulkan` | still floating — pinned after an encoder-host test |
 
-A pin moves only deliberately, and every move is recorded in the `CHANGELOG` with its reason; a
-security fix in a path the framework exercises is taken at the next release regardless of the
-cycle. The policy, the licence position on each component and the current check are in
-[`SECURITY.md`](SECURITY.md) and [`THIRD_PARTY.md`](THIRD_PARTY.md).
+We change a pin only on purpose, and the `CHANGELOG` records each change and its reason. When a
+security fix covers a path that the framework uses, we take it at the next release, whatever the
+release cycle. [`SECURITY.md`](SECURITY.md) and [`THIRD_PARTY.md`](THIRD_PARTY.md) give the
+policy, the licence position for each component and the current check.
 
-Both come from the vendors' own instructions rather than your distribution's packages — one baseline
-that behaves the same across Debian, Ubuntu and Fedora, and the default these steps assume. A distro
-package may work (Fedora's `moby-engine` is what the Main workstation runs), but
-it is a different version and layout. Switching an existing machine from a distro package to the
-vendor's repository is its own exercise — do it before installing the framework, not after.
-⚠ uv's installer puts it in `$HOME/.local/bin`. That is on *your* PATH, but not necessarily on the
-PATH of a service or an agent process — which is why an agent can fail to run the skill on a machine
-where you run it fine.
+Install Docker and `uv` with the instructions of their makers, not with the packages of your
+Linux distribution. You then get one baseline that behaves the same on Debian, Ubuntu and Fedora,
+and the steps here assume it. A distribution package may work (the Main workstation runs Fedora's
+`moby-engine`), but its version and layout differ. If you want to move an existing machine from a
+distribution package to the repository of the maker, do that before you install the framework.
 
-**Reasoning LLM (your choice — local on `:5000`, or an online provider):** any OpenAI-compatible
-endpoint works. Tested end to end for REM enrichment and NREM consolidation: **google/gemma-4-12b**
-(load it text-only; set `DREAM_TEMPERATURE=0.6`, Gemma degrades at lower temperatures) and
-**Qwen3-14B** at Q4 locally, and **DeepSeek** (`deepseek-chat`) as an online provider through
-`LLM_BACKENDS_JSON` — a full dreaming run there measured 30 requests, ~106,000 tokens, under two
-minutes, zero failures. On the 8 GB tier a 7–8B model is the practical pick. Model choice affects
-graph quality — see
+⚠ The `uv` installer puts `uv` in `$HOME/.local/bin`. That folder is on *your* PATH, but maybe not
+on the PATH of a service or an agent process. That is why an agent can fail to run the skill on a
+machine where you can run it.
+
+**Reasoning LLM (your choice: local on `:5000`, or an online provider).** Any OpenAI-compatible
+endpoint works. We tested REM enrichment and NREM consolidation from start to end with:
+
+- **google/gemma-4-12b** (load it text-only, and set `DREAM_TEMPERATURE=0.6`, because Gemma gets
+  worse at lower temperatures);
+- **Qwen3-14B** at Q4, locally;
+- **DeepSeek** (`deepseek-chat`) as an online provider through `LLM_BACKENDS_JSON`. A full
+  dreaming run there used 30 requests and about 106,000 tokens, took under two minutes and had no
+  failures.
+
+On an 8 GB card, a 7–8B model is the practical choice. The model affects the quality of the
+graph. See
 [*GraphRAG's Hidden Cost*](https://www.linkedin.com/pulse/graphrags-hidden-cost-youre-always-paying-question-when-motsenigos-w81pc/).
 
-**Optional — [`nvtop`](https://github.com/Syllo/nvtop):** if installed, the gateway reports
-whether your GPU is busy on `/health` — a reading for you, not a gate the dreaming daemons wait on. It only sees
-GPU work from processes it may inspect: an inference server in a container (root by default) reads
-as idle unless `nvtop` carries `cap_dac_read_search,cap_sys_ptrace,cap_perfmon` or the container runs
-as your user.
+**Optional: [`nvtop`](https://github.com/Syllo/nvtop).** If you install it, `/health` reports
+whether your GPU is busy. This is information for you; the dreaming daemons do not wait on it.
+`nvtop` sees only GPU work from processes that it may read. An inference server in a container
+(root by default) shows as idle unless `nvtop` has
+`cap_dac_read_search,cap_sys_ptrace,cap_perfmon`, or the container runs as your user.
 
 ### Steps
 
-A fresh gateway host goes from clone to running with five helper scripts in
-`shared-memory/scripts/` — `install_framework.sh`, `preflight.sh`, `init_db.sh`,
-`bootstrap_tokens.sh`, `postflight.sh`. Each is idempotent and safe to re-run.
+Five helper scripts in `shared-memory/scripts/` take a new gateway host from a clone to a
+running system: `install_framework.sh`, `preflight.sh`, `init_db.sh`, `bootstrap_tokens.sh` and
+`postflight.sh`. You can safely run each one again.
 
-1. **Get the code, set DB passwords and host paths, raise OS limits.** Clone the repo; run
-   `bash shared-memory/scripts/install_framework.sh` ([§15](#15-the-stack-docker-compose)) — it
-   prompts for paths and passwords and writes `shared-memory/.env`. Raise inotify limits and —
-   on Fedora/RHEL — keep the SELinux `:z` mounts ([§14](#14-os-prerequisites)).
+1. **Get the code, set the database passwords and paths, and raise the OS limits.** Clone the
+   repository. Run `bash shared-memory/scripts/install_framework.sh`
+   ([§15](#15-the-stack-docker-compose)). It asks for paths and passwords and writes
+   `shared-memory/.env`. Raise the inotify limits. On Fedora or RHEL, keep the SELinux `:z`
+   mounts ([§14](#14-os-prerequisites)).
 
-2. **Check prerequisites.** `bash shared-memory/scripts/preflight.sh` verifies Docker,
-   `docker compose` v2, `uv`, and a populated `.env`, and warns on low RAM/disk.
+2. **Check the prerequisites.** `bash shared-memory/scripts/preflight.sh` checks Docker,
+   `docker compose` v2, `uv` and a filled `.env`. It warns you if RAM or disk space is low.
 
-3. **Start the stack (databases + inference).** Put your BGE-M3 and reranker GGUF files in the
-   folder the compose mounts ([§15](#15-the-stack-docker-compose)), then
-   `docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env up -d` brings up
-   Postgres, Neo4j, the embedder (`:8070`) and the reranker (`:8071`);
-   `docker compose … ps` should show the two inference services `healthy` and both
-   stores `Up` (the stores carry no healthcheck — step 4's init is what proves them).
+3. **Start the stack (databases and inference).** Put your BGE-M3 and reranker GGUF files in the
+   folder that the compose file mounts ([§15](#15-the-stack-docker-compose)). Then run
+   `docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env up -d`.
+   This starts Postgres, Neo4j, the embedder (`:8070`) and the reranker (`:8071`).
+   `docker compose … ps` must show the two inference services as `healthy` and both databases as
+   `Up`. The databases have no health check; step 4 proves that they work.
 
-4. **Initialise both databases — one command.** `bash shared-memory/scripts/init_db.sh` applies
-   the Postgres schema and the Neo4j constraints, running the clients inside the containers.
-   Idempotent. *(Manual commands and the upgrade path: [§16](#16-databases-initialise-verify-upgrade).)*
+4. **Initialise both databases with one command.** `bash shared-memory/scripts/init_db.sh`
+   applies the Postgres schema and the Neo4j constraints. It runs the database clients inside the
+   containers. You can safely run it again. For the manual commands and the upgrade path, see
+   [§16](#16-databases-initialise-verify-upgrade).
 
-   > **Embedding consistency guarantee:** every vector in this system — saved by any agent,
-   > re-embedded by the daemons — must come from the same model through the same gateway
-   > (`:8888`). Cosine distances between vectors from different models are meaningless. The
-   > default schema uses BGE-M3 at 1024 dimensions; the dimension does not matter — consistency
-   > does.
+   > **Keep one embedding model.** Every vector in the system must come from the same model,
+   > through the same gateway (`:8888`). This applies to vectors that any agent saves and to
+   > vectors that the daemons create again. A distance between vectors from two different models
+   > has no meaning. The default schema uses BGE-M3 with 1024 dimensions. The number of dimensions
+   does not matter; consistency does.
 
-5. **Install the skill into your agent.** The skill is a thin client — copy every file
-   `shared-memory-skill/shared-memory/MANIFEST.txt` lists (the authority on what ships;
-   currently `MANIFEST.txt`, `SKILL.md`, `CONSTITUTION_SNIPPET.md`, `.env.example`,
-   `scripts/memory_bridge.py`, `scripts/update_skill.sh`, `Documentation/schema.md`) into the
-   agent's skills directory ([§19](#19-tokens-and-agents); remote clients →
-   [§20](#20-remote-clients)). Shortcut: tell your agent — *"clone this repo and install the
-   shared-memory skill per README §19."*
+5. **Install the skill in your agent.** The skill is a small client. Copy every file that
+   `shared-memory-skill/shared-memory/MANIFEST.txt` lists into the skills folder of the agent.
+   That file is the authority on what ships. Now it lists `MANIFEST.txt`, `SKILL.md`,
+   `USAGE.md`, `CONSTITUTION_SNIPPET.md`, `.env.example`, `scripts/memory_bridge.py`,
+   `scripts/update_skill.sh` and `Documentation/schema.md`. See
+   [§19](#19-tokens-and-agents), and for remote clients [§20](#20-remote-clients). A shortcut is
+   to tell your agent: *"clone this repo and install the shared-memory skill per README §19."*
 
-6. **Generate agent tokens.** `bash shared-memory/scripts/bootstrap_tokens.sh` mints one token
-   per agent, appends `AGENT_TOKENS` (digest form) to the gateway `.env`, and writes each LOCAL
-   agent's token straight into the skill `.env` you installed in step 5 (mode 600) — nothing is
-   printed here to save. A REMOTE agent's token needs `--reveal <name>` on this same invocation
-   (a later, separate run is a full rotation) — **and `--reveal` is yours to run, in your own
-   terminal, never through an agent: a token that passes through an agent's transcript is
-   stored forever** ([§19](#19-tokens-and-agents)). One distinct token per
-   agent — never shared.
+6. **Create the agent tokens.** `bash shared-memory/scripts/bootstrap_tokens.sh` creates one
+   token for each agent. It adds `AGENT_TOKENS` (as digests) to the gateway `.env`. It writes the
+   token of each LOCAL agent directly into the skill `.env` from step 5, with mode 600. It prints
+   no token for you to save.
 
-   **Two things the mint can report instead of success, and their recoveries** (`OPERATE.md`
-   Phase 6/8 has the full detail): **`REFUSED`** — the named agent's skill directory does not
-   exist yet on this machine (nothing to fix here; Phase 8 mints it right after installing
-   that agent's package, or create the directory yourself and re-run with
-   `--add <name> --install-path <dir>`). **`UNDELIVERABLE`** — a remote agent was minted with
-   no local skill install found and `--reveal` was not passed on that same invocation; recover
-   with `bash shared-memory/scripts/bootstrap_tokens.sh --remint <name> --reveal <name>` **on one
-   invocation, run by you in your own terminal, never through an agent** (`--reveal` prints a live
-   token).
+   A REMOTE agent needs `--reveal <name>` in this same command, because a later run replaces all
+   tokens. **Run `--reveal` yourself, in your own terminal, never through an agent. A token that
+   goes into the transcript of an agent stays there for good**
+   ([§19](#19-tokens-and-agents)). Give each agent its own token. Do not share tokens.
 
-7. **Start the reasoning LLM** on `:5000` — LM Studio or any OpenAI-compatible server — and
-   declare it in `LLM_BACKENDS_JSON` (step 1's installer offers `ops/install_llm_backends.sh` for
-   exactly this); an undeclared backend serves nothing
-   ([§17](#17-inference-the-encoders-and-the-reasoning-llm)).
+   The command can report two problems instead of success. `OPERATE.md` Phase 6 and Phase 8 give
+   the full detail.
+
+   - **`REFUSED`**: the skill folder of the named agent does not exist on this machine yet. You
+     do not need to fix anything now. Phase 8 creates the token after it installs that agent's
+     package. You can also create the folder yourself and run the command again with
+     `--add <name> --install-path <dir>`.
+   - **`UNDELIVERABLE`**: the command created a token for a remote agent, found no local skill
+     install, and you did not give `--reveal`. To recover, run
+     `bash shared-memory/scripts/bootstrap_tokens.sh --remint <name> --reveal <name>` in **one**
+     command, yourself, in your own terminal, never through an agent. `--reveal` prints a live
+     token.
+
+7. **Start the reasoning LLM** on port `:5000`, with LM Studio or another OpenAI-compatible
+   server. Declare it in `LLM_BACKENDS_JSON`; the installer in step 1 offers
+   `ops/install_llm_backends.sh` for this. The system sends no work to a backend that you did not
+   declare ([§17](#17-inference-the-encoders-and-the-reasoning-llm)).
 
 8. **Start the gateway.**
    `uv run --no-project --with-requirements requirements-gateway.lock python shared-memory/scripts/hive_mind_proxy.py 8888`
-   — this also launches the REM and NREM daemons ([§18](#18-the-gateway)). Verify:
-   `curl http://localhost:8888/health` should report `"status":"ok"` before you save anything — once
-   tokens exist (step 6) the anonymous reply carries only `status`, `version` and `api_version`; the
-   fuller report needs a token, which step 9's postflight uses. For a gateway that survives logout and
-   reboot, install it as a service instead:
-   `bash shared-memory/ops/install_service.sh` — substitutes this host's own resolved `uv` path into
-   the shipped `systemd --user` unit in [`shared-memory/ops/`](shared-memory/ops/); the unit's own
-   `ExecStart=/usr/bin/uv` is a PLACEHOLDER (a `203/EXEC` crash-loop, measured, if started as shipped)
-   and only this script fixes it.
+   This also starts the REM and NREM daemons ([§18](#18-the-gateway)). Before you save anything,
+   check that `curl http://localhost:8888/health` reports `"status":"ok"`. After step 6, a reply
+   to a request without a token contains only `status`, `version` and `api_version`. The full
+   report needs a token, and the postflight check in step 9 uses one.
 
-9. **Verify the install.** Back on the gateway host:
-   export `AGENT_TOKEN` by reading it out of a write-capable agent's skill `.env` from step 6 (the
-   `AGENT_ENV` + `sed` idiom at the top of `postflight.md` — never a pasted export), then
-   `bash shared-memory/scripts/postflight.sh` — exits 0 when assertions **A1–A5, A8 and A9** pass. A8 is skipped, not failed, when no reasoning backend is healthy. The run proves the stack end to
-   end, from health payload shapes to a canary save traced into both stores, a completion
-   through the reasoning backend when one is up, and a baseline JSON of this hardware's save/search
-   timings for later comparison. The contract it checks
-   is [`shared-memory/Documentation/postflight.md`](shared-memory/Documentation/postflight.md);
-   re-run it after every upgrade.
+   To keep the gateway running after you log out or restart the machine, install it as a service
+   with `bash shared-memory/ops/install_service.sh`. The `systemd --user` unit in
+   [`shared-memory/ops/`](shared-memory/ops/) contains a placeholder, `ExecStart=/usr/bin/uv`. If
+   you start the unit as shipped, it fails again and again with `203/EXEC`. The script puts the
+   path of `uv` on your host into the unit.
 
-10. **Use it.** Activate the skill — `/shared-memory` (Claude Code, Grok), `$shared-memory`
-    (Codex), `/activate shared-memory` (Antigravity) — and tell the agent to **recall context
-    before a task and store decisions after**. Smoke test:
+9. **Check the install.** On the gateway host, set `AGENT_TOKEN` from the skill `.env` of an
+   agent that can write. Use the `AGENT_ENV` and `sed` commands at the top of `postflight.md`, and
+   never paste the token. Then run `bash shared-memory/scripts/postflight.sh`.
+
+   The script exits with 0 when checks **A1–A5 and A9** pass. It checks the health reply, the
+   schema, a test save that it follows into both databases, search, and the capacity of the
+   encoders. It also records the save and search times of your hardware for later comparison. A8
+   reports the result of the last request that the daemons sent to the reasoning LLM. A8 can warn,
+   but it does not fail the run.
+
+   [`shared-memory/Documentation/postflight.md`](shared-memory/Documentation/postflight.md)
+   describes each check. Run the script again after every upgrade.
+
+10. **Use it.** Start the skill with `/shared-memory` (Claude Code, Grok), `$shared-memory`
+    (Codex) or `/activate shared-memory` (Antigravity). Tell the agent to **recall context before
+    a task and store decisions after it**. As a quick test, run
     `memory_bridge.py search "test" 3`.
 
-> **Day-2 — back it up.** Schedule `ops/backup.sh` (quiesced, captures **both** stores) via cron
-> or the shipped `systemd --user` timer. Rebuilding a host? Bring the databases up empty, then
-> `ops/restore.sh`. Full detail: [§22](#22-backups-and-restore).
+> **Daily operation: make backups.** Schedule `ops/backup.sh` with cron or with the shipped
+> `systemd --user` timer. It pauses writes and saves **both** databases. To rebuild a host, start
+> empty databases and then run `ops/restore.sh`. See [§22](#22-backups-and-restore).
 
 ### Troubleshooting — problems you might run into
 
-Nothing below is a failure the shipped defaults produce on their own: every entry was met on a
-real install by a person or an agent, and each one has since been given a guard — a preflight
-line, a refusal with the remedy in it, or a documented step. This table exists so that when the
-guard speaks, you recognise what it is telling you. **An agent following [`OPERATE.md`](OPERATE.md)
-handles every install-time entry here on its own** — it has, on each of the installs these rows
-came from: the Docker source, `uv` on the agent's PATH, the Neo4j ownership and password shape,
-the small-host preset, the restart after minting, roles, project registration and the migration
-ledger are all steps it runs or checks. Two rows are yours: the first-boot network need for the
-Neo4j plugins, and the reranker dial, which is tuning after the install is proven.
+The shipped defaults do not cause any of the failures below on their own. A person or an agent
+met each one on a real install. Each one now has a guard: a preflight line, a refusal that states
+the remedy, or a documented step. The table helps you to understand what a guard tells you.
+
+**An agent that follows [`OPERATE.md`](OPERATE.md) handles every install-time entry here by
+itself.** It did so on each install that these rows came from. The Docker source, `uv` on the
+agent's PATH, the ownership of the Neo4j folders and the shape of the password, the settings for
+small hosts, the restart after you create tokens, the roles, the project registration and the
+migration record are all steps that it runs or checks. Two rows are for you: the network that the
+Neo4j plugins need at first start, and the reranker setting, which you tune after the install is
+proven.
 
 | Symptom | What is going on | What to do |
 |---|---|---|
-| **`preflight.sh` fails on "docker not found"** (Fedora, RHEL) | The distribution ships podman; the helper scripts call the docker CLI. | Install Docker Engine + Compose v2 from Docker's own instructions (§14); preflight names the packages. The `podman-docker` shim is a path we expect to work but have not run end to end. |
-| **The skill "works for me" but not for the agent** — it answers from memory or saves nothing, with no error | `uv` was installed the upstream way, so it lives in `$HOME/.local/bin` and is only on the PATH when your shell profile loads; an agent spawning a profile-free shell cannot see it. This is the normal outcome of a correct install, not a misconfiguration. | Symlink `uv` onto the system PATH (`sudo ln -s "$(command -v uv)" /usr/local/bin/uv`) or set PATH in that agent's own configuration. Preflight warns about exactly this. |
-| **Neo4j crash-loops: "/import is not accessible"** | The container steps down to uid 7474 and cannot write — or, on a modern Fedora, cannot even traverse a `0700` home directory to reach — its mounted dirs. | `install_framework.sh` chowns `import` and `plugins` (the image fixes `data` and `logs` itself) and preflight verifies them; by hand: `sudo chown -R 7474:7474 $NEO4J_HOST_DIR/{data,logs,import,plugins}` (§14). |
-| **Neo4j crash-loops: "neo4j/… is invalid"** | The password contains `/` (base64 output does), which `NEO4J_AUTH=neo4j/<password>` cannot carry. | Generate hex (`openssl rand -hex 20`), update `.env`, recreate the container. The installer's prompts refuse a Neo4j password containing `/`, and refuse any typed password of 8 characters or fewer. An **empty** answer depends on which path you are on: on a **first install** it generates a strong hex password inside the script — never displayed, never logged, written straight to `shared-memory/.env` at mode 600 — while on an **overwrite** of an existing `.env` it re-prompts instead, because Postgres and Neo4j were already initialised with the old password and a new one would lock you out of both. |
-| **Neo4j: "Invalid memory configuration — exceeds physical memory"** | Host RAM is below the shipped heap max plus pagecache (2G + 2G). The ~8 GB figure in the table above is the whole-stack floor, not this check. | Set the small-host preset (`NEO4J_HEAP_INITIAL/MAX`, `NEO4J_PAGECACHE`) from `.env.example`; preflight's RAM check tells you which tier you are on. |
-| **Neo4j does not come up on first boot, no network** | `NEO4J_PLUGINS` fetches APOC and Graph Data Science at container start — first boot needs internet, and a crash-loop refetches on every retry. | Give the host a route out for the first start, or pre-place the plugin jars in `plugins/`. |
-| **401 Unauthorized** | `AGENT_TOKEN` missing from the agent's skill `.env`, or minted after the gateway last started — the registry is read at startup. A **re-minted** token is a third case: rotating an identity replaces its registered digest, so a client still holding the previous token now fails auth on **every** request, reads included, until it re-reads the file. | `doctor` names which side is at fault. Restart the gateway after minting (`bootstrap_tokens.sh` says so). A client reads its token once at startup, so after a re-mint make it re-read: respawn the memory **MCP server** — a full host restart, or disabling then re-enabling just that server where the host supports per-server reload (§19, §21) — or restart a long-running CLI agent; a one-shot CLI invocation already picks it up on its next run. |
-| **"Gateway refused this request (HTTP 403): Read-only token…"** on save | The token is valid but minted with `--role read`; the gateway refuses the write and says why. | Use a write-capable identity for that agent, or accept that this one only searches. (Older clients reported this as "coordinator unreachable" — upgrade the skill if you see that.) |
-| **First save refused: `project_unknown`** | A fresh corpus has no registered projects; the gateway never registers one on the strength of a save. | Answer the refusal: confirm the spelling and re-send with `new_project` (the skill asks you first — see `SKILL.md`). Expected on every new install — it is the guard against a typo becoming a project. |
-| **503 on save/search** | Embedder or reranker down or `unhealthy` — usually a wrong model path. | `docker compose ps` first, then `curl :8888/health` (§15, §17). Saves abort rather than store a record without a vector. |
-| **Search answers, but slowly, or unranked** | On a 6-core CPU reranker, 20 documents of about 5.8K characters took ~106 s. Under load the gateway serves vector order and marks scores null rather than invent them. | `RERANK_MAX_DOC_CHARS` is the dial; `/health` shows the capacity projection the client sizes its wait from (§3 Resources, §17). |
-| **Upgrade runs `apply.py` and the migration ledger is empty** | An install older than v0.9.44 created the schema without recording which migrations it embodied. | `apply.py --adopt` once; `init_db.sh` now adopts at creation, so a fresh install never sees this. |
-| **Silent DB failures (Fedora)** | inotify limits, or a mount missing its `:z` label under SELinux. | §14, §15. |
-| *Bonus:* **the agent "doesn't know" earlier facts** | The skill was never invoked. | Activate it and ask the agent to search shared memory first. |
+| **`preflight.sh` fails with "docker not found"** (Fedora, RHEL) | These distributions ship podman, and the helper scripts call the `docker` command. | Install Docker Engine and Compose v2 with Docker's instructions (§14); preflight names the packages. We expect the `podman-docker` shim to work, but we have not run it from start to end. |
+| **The skill works for you but not for the agent.** It answers from memory or saves nothing, with no error | The upstream installer puts `uv` in `$HOME/.local/bin`. That folder is on the PATH only when your shell profile loads. An agent that starts a shell without a profile cannot see `uv`. This is normal for a correct install. | Link `uv` into the system PATH (`sudo ln -s "$(command -v uv)" /usr/local/bin/uv`), or set PATH in the configuration of that agent. Preflight warns you about this. |
+| **Neo4j restarts again and again: "/import is not accessible"** | The container runs as user 7474. That user cannot write to its mounted folders, or on a recent Fedora cannot even pass through a home directory with mode `0700` to reach them. | `install_framework.sh` sets the owner of `import` and `plugins` (the image fixes `data` and `logs` itself), and preflight checks them. To do it by hand: `sudo chown -R 7474:7474 $NEO4J_HOST_DIR/{data,logs,import,plugins}` (§14). |
+| **Neo4j restarts again and again: "neo4j/… is invalid"** | The password contains `/` (base64 output does). `NEO4J_AUTH=neo4j/<password>` cannot carry it. | Create a hex password (`openssl rand -hex 20`), update `.env` and create the container again. The installer refuses a Neo4j password that contains `/`, and any typed password of 8 characters or fewer. An **empty** answer depends on your case. On a **first install**, the script creates a strong hex password, never shows or logs it, and writes it to `shared-memory/.env` with mode 600. On an **overwrite** of an existing `.env`, it asks again, because Postgres and Neo4j already use the old password and a new one would lock you out of both. |
+| **Neo4j: "Invalid memory configuration — exceeds physical memory"** | The RAM of the host is below the shipped maximum heap plus page cache (2G + 2G). The figure of about 8 GB in the table above is the minimum for the whole stack, not this check. | Set the values for small hosts (`NEO4J_HEAP_INITIAL/MAX`, `NEO4J_PAGECACHE`) from `.env.example`. The RAM check of preflight tells you which level your host is on. |
+| **Neo4j does not start the first time, and there is no network** | `NEO4J_PLUGINS` downloads APOC and Graph Data Science when the container starts. The first start needs the internet, and each restart downloads again. | Give the host a route out for the first start, or put the plugin jar files in `plugins/` first. |
+| **401 Unauthorized** | `AGENT_TOKEN` is not in the skill `.env` of the agent, or you created it after the gateway started. The gateway reads the list of tokens at startup. A third case is a **new token for the same agent**: it replaces the registered one, so a client that still holds the old token fails on **every** request, reads included, until it reads the file again. | `doctor` tells you which side is wrong. Restart the gateway after you create tokens (`bootstrap_tokens.sh` says so). A client reads its token once at startup. After you create a new token, make it read again: start the memory **MCP server** again (restart the host, or turn that one server off and on where the host supports it, §19, §21), or restart a CLI agent that stays running. A CLI command that runs once reads the token at its next run. |
+| **"Gateway refused this request (HTTP 403): Read-only token…"** on save | The token is valid, but it has the role `read`. The gateway refuses the write and says why. | Use an identity that can write for that agent, or accept that this agent only searches. Older clients reported this as "coordinator unreachable". Upgrade the skill if you see that. |
+| **The first save is refused: `project_unknown`** | A new corpus has no registered projects. The gateway never registers a project only because a save names it. | Answer the refusal: confirm the spelling and send the save again with `new_project` (the skill asks you first, see `SKILL.md`). Expect this on every new install. It protects you from a typing error that becomes a project. |
+| **503 on save or search** | The embedder or the reranker is down or `unhealthy`, often because of a wrong model path. | Run `docker compose ps`, then `curl :8888/health` (§15, §17). A save stops instead of storing a record without a vector. |
+| **Search answers, but slowly, or without a rank** | On a 6-core CPU reranker, 20 documents of about 5.8K characters took about 106 s. Under load, the gateway returns results in vector order and sets the scores to `null`. It does not invent scores. | Use `RERANK_MAX_DOC_CHARS` to limit the text. `/health` shows the estimated capacity that the client uses to decide how long to wait (§3 Resources, §17). |
+| **An upgrade runs `apply.py` and the migration record is empty** | An install older than v0.9.44 created the schema without a record of its migrations. | Run `apply.py --adopt` once. `init_db.sh` now adopts when it creates the database, so a new install never sees this. |
+| **Database failures with no error message (Fedora)** | The inotify limits are too low, or a mount has no `:z` label under SELinux. | §14, §15. |
+| *Bonus:* **the agent "does not know" earlier facts** | Nobody started the skill. | Start it, and ask the agent to search shared memory first. |
 
-> **Maintainers:** this chapter is the single source of setup truth. Any change that affects
-> setup must update Quick Start in the same change.
+> **Maintainers:** this chapter is the one source for setup. If a change affects setup, update the
+> Quick Start in the same change.
 
 ---
 
@@ -558,14 +633,16 @@ Neo4j plugins, and the reranker dial, which is tuning after the install is prove
 
 ## 4. The records: facts, decisions, retrospectives
 
-Three kinds of record, each with a distinct job.
+There are three kinds of record. Each has its own job.
 
-**A fact** is something observed, measured, researched, or discussed. Every fact cites its
-source — a file, a test, a URL, or the conversation itself — and the citation quietly sets its
-*evidential weight*: a claim backed by a test reads as tested, a claim from a chat reads as
-discussion, and later synthesis knows how hard each may push. A fact's opening line works as its
-title: one line saying *why this matters*, written for the reader who will meet it out of
-context.
+**A fact** is something that you observed, measured, researched or discussed. A fact names its
+source: a file, a test, a URL, or the conversation itself. The source sets the *weight of the
+evidence*. A claim that a test supports reads as tested, and a claim from a chat reads as
+discussion. Later synthesis then knows how much each claim can carry. The first line of a fact is
+its title: one line that says *why this matters*, for a reader who finds it without context.
+
+The first time you name a new entity (here `ProxyQueue`), the gateway asks you to confirm it.
+After you confirm, you send the save again with `new_entities`.
 
 ```bash
 memory_bridge.py save \
@@ -573,14 +650,13 @@ memory_bridge.py save \
   '{"source":"claude","entities":["ProxyQueue"],"source_ref":"tests/test_proxy_race.py"}'
 ```
 
-**A decision** is the counterpart of the
-[Architecture Decision Record](https://adr.github.io/) — the record this framework exists to
-promote and preserve, made queryable across every tool. It carries the reasoning and the
-alternatives, and it is grounded in the supporting facts. The title states what was decided; the
-rationale holds the two things nothing else can — the *conditions* under which the decision
-should remain right, and the *rejections*: what was passed over and why. Alternatives are stored
-one by one, each with its reason. The confidence is a vote cast at decision time: a wager,
-honestly recorded, that the reasoning will survive contact with reality.
+**A decision** matches the [Architecture Decision Record](https://adr.github.io/), the record that
+this framework exists to keep and to make searchable in every tool. It holds the reasons and the
+alternatives, and it rests on the facts that support it. The title states what you decided. The
+rationale holds two things that nothing else can hold: the *conditions* under which the decision
+stays right, and the *rejections*, which are what you did not choose and why. You store each
+alternative separately, with its reason. The confidence is a vote at the time of the decision: an
+honest bet that the reasoning will survive contact with reality.
 
 ```bash
 memory_bridge.py save_decision \
@@ -592,13 +668,13 @@ memory_bridge.py save_decision \
   --grounded-in "42:based_on"
 ```
 
-**A retrospective** comes when the vote is in. The decision cast a vote of confidence; the
+**A retrospective** comes when the evidence is in. The decision made a bet with confidence. The
 retrospective asks the questions that settle it: was this a good idea? Does the state of the
-system — the live data — support it? And it is always grounded: the verdict must cite the facts
-that did the measuring, because a verdict that measured nothing has nothing to report. Its
-rating is an outcome state, not a grade: *validated*, *mixed*, *refined*, *pending*, or
-*reversed* — the world overruled it. A reversal is structural: the decision retires, and every
-synthesis that asserted its principle is re-examined.
+system, the live data, support it? A retrospective always rests on evidence: it must name the
+facts that did the measuring, because a verdict that measured nothing has nothing to report. Its
+rating is the state of the result, not a school grade: *validated*, *mixed*, *refined*, *pending*
+or *reversed*, which means that reality overruled the decision. A reversal has structural effects: the system retires the decision and
+re-examines every synthesis that stated its principle.
 
 ```bash
 memory_bridge.py save_retrospective --pg-id 43 --rating validated \
@@ -608,21 +684,23 @@ memory_bridge.py save_retrospective --pg-id 43 --rating validated \
 
 ## 5. The space: axes chosen by people
 
-Part of *why* something matters is *where* it belongs, so every record is placed on named axes
-at capture time — and the axes are asserted by people, not extracted from prose. That is a
-deliberate stand: the space in which insights are captured is anchored by human-defined content,
-never by the hallucinations of generated text. A model may summarise; it does not get to decide
-what a record is about or where it lives.
+Part of *why* something matters is *where* it belongs. So every record gets a place on named axes
+when you capture it, and people set the axes. The system does not extract them from the text. We
+chose this on purpose: labels that people define anchor the space where insights
+are captured, never guesses from generated text. A model may summarise, but it does not decide what a record is
+about or where it lives.
 
-The **project** says which body of work a record belongs to, checked against a registry so a
-typo cannot silently found a new project. The **domain** is a named section of that project —
-architecture, operations, whatever sections that project has registered; the same word under two
-projects means two different sections. **Entities** are the concepts a fact is about — named by
-the person doing the work, stamped with who chose each name, and the only way a concept enters
-the knowledge graph at all.
+- The **project** says which body of work a record belongs to. The gateway checks it against a
+  registry, so a typing error cannot create a new project without your approval.
+- The **domain** is a named section of that project (architecture, operations, or any section that
+  the project has registered). The same word in two projects means two different sections.
+- **Entities** are the concepts that a fact is about. The person who does the work names them, and
+  the record shows who chose each name. This is the only way that a concept enters the knowledge
+  graph.
 
-The axes organise memory — summaries are built per project section — and they collect at
-recall: a named place or time is a filter, not query text.
+The axes organise the memory: the system builds summaries for each section of a project. They
+also help you to recall records. When you name a place or a time, it is a filter, not text in the
+query.
 
 ```bash
 memory_bridge.py search "installation blockers" 5 --project shared-memory-monitor --since 2026-08-01
@@ -630,18 +708,18 @@ memory_bridge.py search "installation blockers" 5 --project shared-memory-monito
 
 ## 6. Proof: grounding and retrospectives
 
-Importance is not asserted here; it is proven.
+Here, you do not declare that something is important. The records prove it.
 
-A fact proves its importance by what comes to rest on it. Grounding is the citation graph of
-your own work: when a decision cites a fact as its basis, the fact matters — demonstrably, not
-rhetorically — and the link is typed by the role the evidence played: the basis built on, an
-option considered or rejected, a constraint accepted, a softer influence. A fact nothing ever
-grounds on may still be true; a fact three decisions rest on is load-bearing, and the graph
-shows it.
+A fact proves its importance by what rests on it. **Grounding** is the graph of citations in your
+own work. When a decision cites a fact as its basis, the fact matters, and you can show it. The
+link records the role of the evidence: the basis that the decision builds on, an option that you
+considered or rejected, a constraint that you accepted, or a weaker influence. A fact that no
+decision rests on can still be true. A fact that three decisions rest on carries weight, and the
+graph shows it.
 
-A retrospective proves — or refutes — a decision. The decision recorded a rationale and a vote
-of confidence; the retrospective returns with evidence and answers the wager. That is the whole
-why-to loop, and it is a query you should run before touching anything with history:
+A retrospective proves a decision, or proves it wrong. The decision recorded a rationale and a
+confidence vote. The retrospective comes back with evidence and answers the bet. That completes
+the why-to loop. Run this query before you touch anything that has a history:
 
 ```bash
 memory_bridge.py query why-to-check --title "queue"
@@ -650,87 +728,94 @@ memory_bridge.py query why-to-check --title "queue"
 
 ## 7. Fresh over stale: supersession
 
-Knowledge goes stale, and a memory that cannot retire its own stale content becomes a liability.
-The rule is **supersession — the promotion of fresh content over stale**. Nothing is deleted.
-A corrected fact names its successor; the old record is kept, flagged, and hidden from search —
-provenance preserved, authority withdrawn.
+Knowledge goes out of date, and a memory that cannot retire its own outdated content becomes a risk. The
+rule is **supersession: fresh content replaces outdated content.** The system deletes nothing. A
+corrected fact names its successor. The system keeps the old record, marks it and hides it from
+search. The history stays, and the authority goes.
 
 ```bash
 memory_bridge.py save "The deadlock was driver-version-specific; fixed upstream in 2.4." \
   '{"source":"claude","entities":["ProxyQueue"]}' --supersedes 42
 ```
 
-The consequences propagate honestly. A summary or insight synthesised from a superseded source
-tells you so at the moment you read it, and you judge on the spot whether the correction matters
-for your question. The indexes are rebuilt as their facts change. Insights are reviewed against
-new evidence: a reversed decision retires every insight that asserted it, and the re-synthesis
-proceeds without the overturned claim. Old records are never edited into correctness — they are
-answered, by successors and retrospectives, and the answer is what propagates.
+The system does not hide the effects of a change:
+
+- A summary or insight that used a superseded source tells you this when you read it. You decide
+  then whether the correction matters for your question.
+- The system rebuilds the indexes when their facts change.
+- The system reviews insights against new evidence. A reversed decision retires every insight that
+  stated it, and the new synthesis goes on without the claim that was overturned.
+
+Nobody edits an old record to make it correct. Successors and retrospectives answer it, and the
+answer is what spreads.
 
 ## 8. Dreaming: how records become knowledge
 
-Records accumulate during work. In idle time, two passes — named for the sleep phases they
-imitate — turn the pile into something structured.
+Records collect while you work. In the background, two passes turn the pile into something with
+structure. They are named after the two phases of sleep that they imitate.
 
-**REM, the enrichment pass,** reads new records and summarises them, writing the compact form
-later passes build on. It writes no edges and no labels: entities, the entity relationships that
-name what a record is about, and the project/domain a record belongs to are fixed once, at the
-moment the record is saved, by the person who saved it — never added to or re-proposed afterward.
+**REM, the enrichment pass,** reads each new fact and retrospective and writes a shorter summary
+of it, which later passes build on. It keeps the summary only when it is shorter than the record.
+It writes no edges and no labels. The person who saves a record sets the entities, the
+relationships between entities that show what the record is about, and its project and domain.
+This happens once, at the moment of the save. Nothing adds to them or suggests them again later.
 
-**NREM, the consolidation pass,** builds two syntheses:
+**NREM, the consolidation pass,** builds two kinds of synthesis.
 
-**Thematic summaries — the index** For each project domain, the facts fold into one
-index card: each fact appears as its shorter summary when it has one, or as its whole text when it
-does not, and every line names the record it comes from and which of the two it is. The
-card is borrowed deliberately from the Zettelkasten tradition, where the card *is the index into
-the whole system of knowledge* — offering compression, token economy, plus a way in. An agent 
-that hits the card spends a few hundred tokens to learn the shape of what a whole section knows, 
-instead of thousands to read every fact — then follows the keys down to the two facts worth full price. 
-The card is assembled deterministically from the records themselves; nothing is invented on the way, 
-and it is rebuilt in place as the section grows or its facts retire.
+**Thematic summaries: the index.** For each domain of a project, the facts become one index
+card. Each fact appears as its shorter summary if it has one, or as its whole text if it does
+not. Every line names its source record and says which of the two it shows. We borrow the card
+from the Zettelkasten tradition on purpose. There, the card *is the index into the whole system
+of knowledge*: it saves space and tokens, and it gives you a way in. An agent that finds the card
+spends a few hundred tokens to learn what a whole section knows, not thousands to read every
+fact. Then it follows the keys to the two facts that are worth reading in full. The system builds the card from the records by fixed rules, without a language
+model, so nothing is invented on the way. It rebuilds the card in place as
+the section grows or its facts retire.
 
-**Insight summaries — the causal chain.** Where decisions and their retrospectives cluster, the
-framework distils the chain: each decision's title verbatim with a line of its rationale, each
-verdict rendered pointing at the decision it judged, and one closing paragraph naming the principle
-the chain demonstrates, with its limits. The structure is built by the system — record
-identities survive by construction; the language model is asked only to compress the reasoning
-and state the principle. An insight is the framework's highest claim — *these decisions, tested
-by these outcomes, demonstrate this principle* — and exactly the claim that is retired when a
-reversal arrives.
+**Insight summaries: the causal chain.** Where decisions and their retrospectives group
+together, the framework distils the chain. It shows the title of each decision word for word with
+one line of its rationale, and each verdict with a link to the decision that it judged. One last
+paragraph names the principle that the chain shows, and its limits. The system builds the
+structure, so the identity of each record survives. The language model only compresses the
+reasoning and states the principle. An insight is the strongest claim of the framework: *these
+decisions, tested by these results, show this principle*. It is also the claim that the system
+retires when a reversal arrives.
 
-The dreaming is observable: `memory_bridge.py status` reports what is waiting, what folded, what
-failed and why. A failure is never allowed to look like idleness.
+You can watch the dreaming. `memory_bridge.py status` reports what waits, what was folded, what
+failed and why. A failure never looks like idleness.
 
 ## 9. Retrieval: the reranker seeds, the graph grows
 
-Search runs in two movements. First, the embedding space proposes candidates and the reranker
-scores them against your actual question — every tier on one scale, so a distilled summary
-outranks a raw fact only when it earns it, and if the reranker is unavailable the results say so
-rather than dressing vector order up as ranked order. Then each surviving hit becomes a **seed**:
-the graph grows the answer outward from it — the concepts it names, the people and tools behind
-it, the records it rests on, the summaries it became part of. The semantic movement finds the
-door; the graph is the house.
+Search works in two steps. First, the vector space proposes candidates, and the reranker scores
+them against your real question. Every tier uses one scale, so a distilled summary ranks above a
+raw fact only when it earns that place. If the reranker is not available, the results say so.
+They do not present vector order as if it were ranked order.
 
-Axis filters sharpen the first movement before it starts: name the project, the section, or the
-time, and only records that *belong* there compete — never records that merely mention the name.
-A filtered search that matches nothing says so, honestly, rather than falling back to noise.
+Then each result that remains becomes a **seed**. The graph grows the answer outward from it: the
+concepts that the record names, the people and tools behind it, the records that it rests on and
+the summaries that it became part of. The first step finds the door. The graph is the house.
 
-Every result that was synthesised from superseded sources carries its staleness flags, so the
-first thing you learn about an answer is whether the world has moved since it was written.
+Filters on the axes make the first step sharper before it starts. When you name a project, a
+section or a time, only records that *belong* there compete. Records that only mention the name
+do not. A filtered search that matches nothing says so. It does not fall back to noise.
+
+Each summary or insight built from superseded sources carries a flag that shows
+it is out of date. So the first
+thing that you learn about an answer is whether things changed after it was written.
 
 ## 10. Provenance: who, what, why, under what conditions
 
-Every record carries its chain of custody, and the chain begins with identity. Each agent holds
-its own token, and the gateway stamps every write with the identity the token proves — a client
-cannot claim to be someone else, so `source: claude` is a verification, not an assertion. Tokens
-are agent provenance. Where the connection allows, the operating system attests the *person*
-behind the agent as well; the step after that — proof-of-possession keys, in which the person
-cryptographically authorises the agent — is designed and upcoming.
+Every record carries its history, and the history starts with identity. Each agent has its own
+token. The gateway writes the identity that the token proves on every record. When you set up
+tokens, a client cannot claim to be another agent, so `source: claude` is verified, not only claimed.
+Tokens prove which agent wrote a record. Where the connection allows it, the operating system also
+proves which *person* is behind the agent. The next step is proof-of-possession keys, where the person uses cryptography to authorise the agent. We have designed it, and we have not built it
+yet.
 
-From there the chain extends naturally: a decision knows its person, its assisting AI, its
-project, its evidence with the role each piece played, its conditions, and its dated outcomes. A
-fact knows its origin and weight. A summary knows exactly which records it was built from. One
-call walks any record's whole story:
+From there, the history continues. A decision knows its person, its AI assistant, its
+project, its evidence with the role of each piece, its conditions and its dated results. A fact
+knows its origin and its weight. A summary knows exactly which records it was built from. One
+command shows the whole story of any record:
 
 ```bash
 memory_bridge.py lineage decision:43
@@ -741,55 +826,59 @@ memory_bridge.py search --ref decision:43
 
 ## 11. Three diagnostic tests
 
-Vishakha Gupta's *AI Memory & Cognition: The Architect's Playbook* (ApertureData, 2026) proposes
-three questions any serious AI memory must answer. They are kept here with honest answers,
-updated as the framework changes.
+*AI Memory & Cognition: The Architect's Playbook* by Vishakha Gupta (ApertureData, 2026)
+asks three questions that any serious AI memory must answer. We keep them here with honest
+answers, and we update the answers as the framework changes.
 
-**The Retrieval Test** — *can the agent explain why it retrieved a specific memory?*
+**The Retrieval Test:** *can the agent explain why it retrieved a specific memory?*
 
-> A result explains itself: what kind of record, how relevant, which of the query's concepts it
-> matched, and what surrounds it in the graph. All tiers compete on one scale; unranked results
-> are labelled as such. Filters make the why sharper: a filtered search returns only records
-> that belong to the named place, never records that merely mention it. The saving agent's
-> identity on every result is server-verified.
-> *Open edges:* relevance is scored per record, not per span; the request audit log is opt-in
-> and not yet non-repudiable.
+> A result explains itself: what kind of record it is, how relevant it is, which concepts of the
+> query it matched and what is around it in the graph. All tiers compete on one scale, and the
+> results label what was not ranked. Filters make the reason sharper: a filtered search returns
+> only records that belong to the named place, never records that only mention it. When you set
+> up tokens, the server verifies the identity of the agent that saved each result.
+>
+> *Open edges:* relevance is scored for a whole record, not for a part of it. The request audit
+> log is off unless you turn it on, and it cannot yet be proven that nobody changed it.
 
-**The Consolidation Test** — *does new knowledge update a coherent whole, or accumulate
+**The Consolidation Test:** *does new knowledge update one coherent whole, or does it pile up
 versions?*
 
-> One evolving truth, maintained by supersession. Each section's index card is rebuilt in place
-> as facts arrive or retire — prior states are kept as history, not served as truth. Corrections
-> propagate by promotion: the successor is served, the superseded leaves search, and anything
-> synthesised from it is flagged at the moment of reading. Insights are re-examined when their
-> evidence changes; a reversed decision retires every insight that asserted it.
-> *Open edges:* consolidation quality — sharp abstraction versus lossy blur — has no
-> quantitative measure yet; a flagged summary refreshes at the next fold, not the instant of
-> supersession, so there is a window in which it serves with a warning rather than a correction.
+> One truth that changes over time, kept by supersession. The system rebuilds the index card of
+> each section as facts arrive or retire, and it keeps earlier states as history, not as truth.
+> A correction spreads by promotion: search returns the successor, the superseded record leaves
+> search, and everything that was built from it carries a flag when you read it. The system
+> examines insights again when their evidence changes, and a reversed decision retires every
+> insight that stated it.
+>
+> *Open edges:* nothing yet measures the quality of consolidation: whether a summary is a sharp
+> abstraction or a blur that loses detail. A flagged summary is renewed at the next fold, not at the moment of
+> supersession, so for a while it serves with a warning and not with a correction.
 
-**The Lineage Test** — *can a decision be traced to its original sources?*
+**The Lineage Test:** *can you follow a decision back to its original sources?*
 
-> End to end, both directions. Back: person, assisting AI, project, and evidence — each
-> grounding link typed by role and marked operator-asserted or system-defaulted. Forward: dated
-> outcomes, and the facts that measured each. Facts carry their sources, and the source sets the
-> weight, so the strength of a chain is visible, not just its existence. Summaries and insights
-> list exactly the records they were built from, and one call walks a record's lineage from save to fold.
-> *Open edges:* a source citation is free text, so page-level granularity is a convention; the
-> reverse index from a fact to every decision it later influenced is only as complete as the
-> grounding people recorded.
+> Yes, from end to end, in both directions. Backward: the person, the AI assistant, the project
+> and the evidence, with the role of each grounding link and whether an operator set it or the
+> system chose a default. Forward: the dated results, and the facts that measured each one. Facts
+> carry their sources, and the source sets the weight, so you can see how strong a chain is, not
+> only that it exists. Summaries and insights list exactly the records that they were built from,
+> and one command follows the history of a record from save to fold.
+>
+> *Open edges:* a source citation is free text, so a page number is only a convention. The reverse index from a fact to every decision that it later influenced is only as complete as the
+> grounding that people recorded.
 
 ## 12. The lifecycle
 
-A fact is saved, a decision is grounded in it, and a retrospective rates that decision after
-there is an outcome. An idle cycle folds the section into a summary and, when the chain is
-strong enough, an insight. A later decision can supersede the earlier one; the old record stays
-walkable. The commands and fields are [`USAGE.md`](shared-memory/USAGE.md). Search, create, and
-edit are the [patterns](shared-memory/SKILL.md#patterns).
+You save a fact, you ground a decision in it, and when there is a result, a
+retrospective rates the decision. An idle cycle folds the section into a summary and, when the chain is strong enough,
+into an insight. A later decision can supersede the earlier one, and you can still follow the history of
+the old record. [`USAGE.md`](shared-memory/USAGE.md) gives the commands and fields. The
+examples in [`SKILL.md`](shared-memory/SKILL.md#find) show how to find and save records.
 
 ## 13. What to save
 
-The governing rule: **save what git cannot tell you.** Code and its history are preserved
-already; what is lost without deliberate capture is the reasoning around them.
+The main rule is: **save what git cannot tell you.** Git already keeps the code and its history.
+What you lose without a deliberate save is the reasoning around them.
 
 | Save — signal | Skip — noise |
 |---|---|
@@ -800,9 +889,8 @@ already; what is lost without deliberate capture is the reasoning around them.
 | Retrospectives — was it right, on what evidence | Health checks, status chatter |
 | Abandoned approaches and why they were dropped | Intermediate build artifacts |
 
-Every save should answer at least one of: **Who? Why? What was rejected? Was it right?** A
-memory of logs consolidates into summaries of logs; a memory of decisions consolidates into
-judgment.
+Each save should answer at least one of these: **Who? Why? What was rejected? Was it right?** A
+memory full of logs becomes summaries of logs. A memory of decisions becomes judgment.
 
 ---
 
@@ -810,8 +898,8 @@ judgment.
 
 ## 14. OS prerequisites
 
-A workstation running two databases, two inference containers and several agent runtimes needs
-more filesystem watchers than a desktop default. On Fedora/RHEL:
+A workstation that runs two databases, two inference containers and several agent runtimes needs
+more file system watchers than a desktop has by default. On Fedora or RHEL:
 
 ```bash
 echo "fs.inotify.max_user_instances=1024" | sudo tee /etc/sysctl.d/90-inotify.conf
@@ -819,52 +907,59 @@ echo "fs.inotify.max_user_watches=524288" | sudo tee -a /etc/sysctl.d/90-inotify
 sudo sysctl -p /etc/sysctl.d/90-inotify.conf
 ```
 
-Keep the `:z` suffixes on the compose volume mounts — SELinux needs them.
+Keep the `:z` endings on the compose volume mounts, because SELinux needs them.
 
-Fedora ships **podman**, not docker, and the helper scripts call the docker CLI. Install Docker
-Engine + Compose v2 from [Docker's own instructions](https://docs.docker.com/engine/install/) —
-that is the default this project recommends. Fedora's own repos are also a working route, and are
-in fact what the Main workstation runs (`sudo dnf install moby-engine
-docker-compose` provides the `docker compose` v2 subcommand; enable with
-`sudo systemctl enable --now docker` and add your user to the `docker` group).
+Fedora ships **podman**, not Docker, and the helper scripts call the `docker` command. Install
+Docker Engine and Compose v2 with [Docker's instructions](https://docs.docker.com/engine/install/).
+That is what this project
+recommends. Fedora's own packages also work, and the Main workstation runs them
+(`sudo dnf install moby-engine docker-compose` gives the `docker compose` v2 command; enable the
+Docker service with
+`sudo systemctl enable --now docker`, and add your user to the `docker` group).
 
-**podman is supported on principle and requires further testing.** The `podman-docker` shim makes
-the `docker` CLI resolve to podman, and the helper scripts should work through it — the design has
-no dependency on the daemon itself. But no end-to-end install has been run on podman, so treat it
-as a path we expect to work rather than one we have proven.
+**We support podman in principle, but it needs more testing.** With the `podman-docker` shim, the
+`docker` command runs podman, and the helper scripts should work. The design does not depend on
+the Docker daemon. We have not run a complete install on podman, so we expect it to work, but we
+have not proven it.
 
-One ownership step the tooling can't skip: the Neo4j container runs as uid 7474 and needs
-**write** access to its mounted dirs. Its entrypoint fixes `data/` and `logs/` itself but not
-`import/` and `plugins/` — freshly created user-owned dirs crash-loop the container on
-"/import is not accessible". `install_framework.sh` chowns them for you; `preflight.sh`
-verifies it; by hand it is
+The tools cannot skip one ownership step. The Neo4j container runs as user 7474 and needs
+**write** access to its mounted folders. Its start script fixes `data/` and `logs/`, but not
+`import/` and `plugins/`. New folders that your user owns make the container restart again and
+again with "/import is not accessible". `install_framework.sh` sets the owner for you, and
+`preflight.sh` checks it. To do it by hand:
 `sudo chown -R 7474:7474 $NEO4J_HOST_DIR/{data,logs,import,plugins}`.
 
 ## 15. The stack: Docker Compose
 
-`shared-memory/ops/postgres_neo4j_limits.yaml` defines six services, four of them on by default: **postgres** (pgvector, pinned
-`0.8.7-pg17`), **neo4j** (pinned `5.26.34-community`, with APOC + the required GDS plugin), and the two
-llama.cpp inference containers —
-**retriever-api** (BGE-M3 embedder, `:8070`) and **reranker-api** (BGE-Reranker-v2-m3, `:8071`).
-The file is `${VAR}`-parametrized: host paths and passwords come from `shared-memory/.env`
-(write it with `bash shared-memory/scripts/install_framework.sh`, or copy `.env.example` by
-hand).
+`shared-memory/ops/postgres_neo4j_limits.yaml` defines six services, and four of them run by
+default:
+
+- **postgres** (pgvector, pinned `0.8.7-pg17`);
+- **neo4j** (pinned `5.26.35-community`, with APOC and the required GDS plugin);
+- **retriever-api**, the BGE-M3 embedder on `:8070` (llama.cpp);
+- **reranker-api**, the BGE-Reranker-v2-m3 reranker on `:8071` (llama.cpp).
+
+The other two services are the GPU versions of the embedder and the reranker. The file uses
+`${VAR}` values: host paths and passwords come from `shared-memory/.env`. Write that file with
+`bash shared-memory/scripts/install_framework.sh`, or copy `.env.example` by hand.
 
 ```bash
 docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env up -d
 docker compose -f shared-memory/ops/postgres_neo4j_limits.yaml --env-file shared-memory/.env ps   # inference healthy, stores Up
 ```
 
-When a later release moves an image pin, `bash shared-memory/scripts/reconcile_stack.sh` shows the
-drift against what is actually running and, on your say-so, closes it — see [§16](#16-databases-initialise-verify-upgrade).
+When a later release moves an image pin, `bash shared-memory/scripts/reconcile_stack.sh` shows how
+the running containers differ from the compose file and, if you confirm, updates them to match. See
+[§16](#16-databases-initialise-verify-upgrade).
 
-Place your GGUF files where the compose mounts expect them (or edit the mount and `-m` paths) —
-both models are on Hugging Face, and the download commands (with the exact layout the compose
-defaults name) are in `shared-memory/.env.example` next to `LLM_MODELS_DIR`. `preflight.sh`
-checks both files exist before you ever reach a container healthcheck.
-The inference services carry healthchecks: an `unhealthy` embedder or reranker — almost always a
-wrong model path — is why saves and searches return 503. Check `ps` before debugging anything
-else.
+Put your GGUF files where the compose file expects them, or change the mounts and the `-m` paths.
+Both models are on Hugging Face. `shared-memory/.env.example` shows the download commands and the
+folder layout that the compose defaults use, next to `LLM_MODELS_DIR`. `preflight.sh` checks that
+both files exist before a container starts.
+
+The inference services have health checks. An embedder or reranker that is `unhealthy` (almost
+always because of a wrong model path) makes saves and searches return 503. Check `ps` before you
+debug anything else.
 
 ## 16. Databases: initialise, verify, upgrade
 
@@ -872,29 +967,29 @@ else.
 bash shared-memory/scripts/init_db.sh        # both stores, run inside the containers, idempotent
 ```
 
-Under the hood: `schema_init.sql` (generated from the migration chain — never hand-edit it)
-takes an empty Postgres to the full schema; `neo4j_init.cypher` creates the uniqueness
-constraints. Upgrading an existing installation is one command — it takes a backup first,
-migrates both stores, restarts the gateway and proves the result:
+Behind this command: `schema_init.sql` takes an empty Postgres to the full schema (the migration
+chain generates this file; never edit it by hand), and `neo4j_init.cypher` creates the
+uniqueness constraints. One command upgrades an existing install. It takes a backup first,
+updates both databases, restarts the gateway and proves the result:
 
 ```bash
 export AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' ~/.claude/skills/shared-memory/.env)  # or any write-capable agent's skill .env
 bash shared-memory/scripts/update_framework.sh          # --dry-run prints every step, runs nothing
 ```
 
-*(Without `AGENT_TOKEN` exported, postflight's A1/A5/A8 assertions SKIP and postflight exits 1 at
-the end of an otherwise-successful update — documented behaviour, not a bug, but the one-liner
-alone does not warn a reader it is about to happen.)*
+*(If you do not export `AGENT_TOKEN`, postflight fails check A1 and skips A5 and A8. The script then
+exits with 1, although the update itself worked. This is documented behaviour, but the
+one command alone does not tell you that it will happen.)*
 
-`apply.py` is the Postgres half of that, and it is worth knowing on its own, because the database
-is its own ledger: `schema_migrations` is a table *inside* the database, so it travels with a
-`pg_dump` and a restored copy states its own level without being told. That makes the awkward case
-detectable — a dump taken on a newer deployment than the one restoring it. Migrations are
-forward-only, so `apply.py` refuses it (exit 3) instead of reporting success at a filename it has
-never seen. The fix is always to move the checkout forward; a schema does not go backwards.
+`apply.py` is the Postgres half of the upgrade, and you should know it, because the database keeps
+its own record. `schema_migrations` is a table *inside* the database. It travels with a
+`pg_dump`, so a restored copy states its own level. This also exposes the awkward case: a dump
+from a newer install than the one that restores it. Migrations only go forward, so `apply.py`
+refuses such a dump (exit code 3) and does not report success for a file that it does not know.
+The fix is always to move your checkout forward. A schema does not go back.
 
-The same script finishes a restore, which is the same procedure entered from the other side — data
-arriving at running code rather than code arriving at existing data:
+The same script finishes a restore. It is the same procedure from the other side: data arrives at
+running code, not code at existing data.
 
 ```bash
 bash shared-memory/scripts/update_framework.sh --from-restore
@@ -902,86 +997,111 @@ bash shared-memory/scripts/update_framework.sh --from-restore
 
 ### Update and uninstall — tested procedures, not promises
 
-You are not stuck on the version you installed, and you are not stuck with the installation.
-Both directions are scripts the framework ships and runs on its own test hosts at every release — the
-released pin move to PostgreSQL 17.11, pgvector 0.8.6 and Neo4j 5.26.30 ended with postflight
-passing on the test hosts and the Main workstation ([§23](#23-testing)). The later moves to Neo4j
-`5.26.31-community` and then `5.26.32-community` with pgvector `0.8.7-pg17` (v1.0.36) have not had a postflight run yet.
+You are not stuck with the version that you installed, and you are not stuck with the
+installation. The framework ships scripts for both directions and runs them on its own test
+hosts at every release. The released move to PostgreSQL 17.11, pgvector 0.8.6 and Neo4j 5.26.30
+ended with postflight passing on the test hosts and the Main workstation
+([§23](#23-testing)). Later we moved to Neo4j `5.26.35-community` with pgvector `0.8.7-pg17`,
+and on 2026-12-22 postflight checks A1–A5 and A9 passed on all three of our hosts.
 
-- **Update** (`update_framework.sh`) takes a backup first (quiesced when an admin token is set,
-  online otherwise — it says which), pulls the released code, applies the Postgres migrations and
-  re-verifies the Neo4j constraints, restarts the gateway **by version**, re-syncs every installed
-  skill, and ends with the postflight verification — an update that has not passed postflight
-  reports itself as *unverified*, exit 1, rather than as done. `--dry-run` prints every step and runs
-  nothing. It was exercised on a fresh VM and on a bare-metal host, by an agent, from these
-  instructions, and the defects that surfaced were fixed in the versions that followed.
-  The update path does not move the containers by design: when a release moves an image pin,
-  `reconcile_stack.sh` shows the drift and, on your say-so, pulls the pinned images, recreates the
-  containers and updates the pgvector extension. Then restart the gateway and remove the superseded
-  images, as `OPERATE.md` describes.
-- **Uninstall** (`uninstall_framework.sh --level service|data|all`) is tiered, and `--level` is
-  required because the safe default for an irreversible operation is to say what you mean.
-  `service` stops the gateway and removes the agents' skill directories, touching no data — and is
-  reversible. `data` also removes the containers, volumes, data directories and `.env`; `all` adds
-  the model weights. **The irreversible levels refuse to start unless a backup set exists** (or you
-  say `--no-backup` for a host you mean to throw away), and `--dry-run` shows the refusal too. What
-  is never removed at any level: `~/.shared-memory` — the backup sets, the credential audit trail and
-  the capacity history belong to the host, not the installation — and the checkout itself, whose
-  removal is printed for you to run deliberately.
+- **Update** (`update_framework.sh`) does these steps:
+  1. It takes a backup first. The backup pauses writes when an admin token is set, and runs without
+     pausing writes otherwise; the script tells you which.
+  2. It gets the released code, applies the Postgres migrations and checks the Neo4j constraints
+     again.
+  3. It restarts the gateway and waits for the **new version**.
+  4. It updates every installed skill.
+  5. It ends with postflight. An update that has not passed postflight reports itself as
+     *unverified* (exit code 1), not as done.
 
-Some upgrades also need a one-time maintenance script, which you run by hand from `shared-memory/scripts/`:
-`backfill_project_of.py`, `backfill_promote_grounded.py`, `normalize_projects.py`, `reconcile_project_edges.py`
-and `sync_project_registry.py`. The three that ask the gateway for its version (`backfill_project_of.py`,
-`backfill_promote_grounded.py`, `reconcile_project_edges.py`) wait for it without a limit, and all but
-`backfill_promote_grounded.py` wait for a Postgres connect without one, so a Postgres or gateway that accepts
-the connection and never answers is waited for until you stop it. To bound a Postgres connect, put
-`PGCONNECT_TIMEOUT=<seconds>` in front of the command; over ssh, write it inside the remote command.
-Ctrl-C does not stop a Postgres connect, so kill the process (over ssh, on the remote host).
-`backfill_promote_grounded.py` connects through asyncpg, which gives up after 60 seconds, and Ctrl-C pressed
-twice stops its gateway wait. `backfill_domain_of.py` keeps its limits (5 seconds for the Postgres connect,
-10 for the gateway check), because `update_framework.sh --domain-backfill` runs it unattended.
+  `--dry-run` prints every step and runs nothing. An agent ran it from these instructions on a new
+  virtual machine and on a physical host. Later versions fixed the faults that appeared. By design,
+  the update does not move the containers. When a release moves an image pin,
+  `reconcile_stack.sh` shows the difference and, if you say so, downloads the pinned images,
+  creates the containers again and updates the pgvector extension. Then restart the gateway and
+  remove the old images, as `OPERATE.md` describes.
+- **Uninstall** (`uninstall_framework.sh --level service|data|all`) works in levels. You must give
+  `--level`, because for an operation that you cannot undo, you have to say what you mean.
+  - `service` stops the gateway and removes the skill folders of the agents. It does not touch
+    data, and you can reverse it.
+  - `data` also removes the containers, volumes, data folders and `.env`.
+  - `all` also removes the model weights.
 
-Two verifiers prove what re-running files cannot — that a fresh install matches a live one, and
-that the graph constraints are actually in force:
+  **The two levels that you cannot undo refuse to start unless a backup exists or you pass
+  `--no-backup`** (for a host that you intend to throw away). `--dry-run` also shows this refusal. No
+  level removes `~/.shared-memory` (the backups, the credential audit record and the capacity
+  history belong to the host, not to the install) or the checkout. The script prints the command
+  that removes the checkout, and you run it yourself.
+
+Some upgrades also need a maintenance script that you run once, by hand, from
+`shared-memory/scripts/`: `backfill_project_of.py`, `backfill_promote_grounded.py`,
+`normalize_projects.py`, `reconcile_project_edges.py` and `sync_project_registry.py`.
+
+These scripts can wait without a limit:
+
+- `backfill_project_of.py`, `backfill_promote_grounded.py` and `reconcile_project_edges.py` ask
+  the gateway for its version and wait for the answer without a limit.
+- All of the scripts except `backfill_promote_grounded.py` wait for a Postgres connection without
+  a limit. So if Postgres or the gateway accepts the connection and never answers, the script
+  waits until you stop it.
+- To set a timeout on a Postgres connection, put `PGCONNECT_TIMEOUT=<seconds>` before the command.
+  Over ssh, write it inside the remote command. Ctrl-C does not interrupt a Postgres connection
+  attempt, so kill the process (over ssh, on the remote host).
+- `backfill_promote_grounded.py` connects through asyncpg, which stops after 60 seconds. Press
+  Ctrl-C twice to stop its wait for the gateway.
+
+`backfill_domain_of.py` keeps its limits (5 seconds for the Postgres connection and 10 for the
+gateway check), because `update_framework.sh --domain-backfill` runs it without a person.
+
+Running the files again cannot prove two things, so two checkers prove them: that a new install
+matches a live one, and that the graph constraints are in force.
 
 ```bash
 uv run --with psycopg2-binary python shared-memory/migrations/verify_schema_init.py
 uv run --with neo4j python shared-memory/migrations/verify_neo4j_init.py          # --apply creates what is missing
 ```
 
-The full schema — every table, label and relationship — is documented in
-[`shared-memory/Documentation/schema.md`](shared-memory/Documentation/schema.md). Entity sub-label
-names widen the schema-compliance allowlist checked in `shared-memory/ontology.yaml` — no writer
-applies a sub-label to a node on its own, so editing the file changes what compliance telemetry
-accepts, not what gets written.
+[`shared-memory/Documentation/schema.md`](shared-memory/Documentation/schema.md) documents the
+full schema: every table, label and relationship. The entity sub-label names in
+`shared-memory/ontology.yaml` widen the list that the schema check accepts. No part of the system
+puts a sub-label on a node by itself, so an edit to that file changes what the compliance
+telemetry accepts, not what gets written.
 
 ### Filtered search at scale — measured
 
-A `--project`/`--domain` filter on `POST /memory/search` was measured, on a throwaway copy,
-against a Seq Scan and an empty-result failure mode as the corpus grows. A majority-selectivity
-filter went from a 519 ms Seq Scan at 74,200 rows to 16 ms with an expression index; a
-minority-selectivity filter (1.8% of rows) went from 128 ms at 74,200 rows to 0 matching rows at
-296,800 rows under HNSW alone — the same filter, on the same data, silently wrong rather than
-slow, because HNSW hands over its candidate set before the post-filter narrows it. Migration
-`036_axis_filter_indexes.sql` adds a B-tree expression index on `(metadata->>'project')`, the
-column the filter actually compares against, plus a GIN index on the domains array (added by the
-same reasoning, unmeasured). The gateway sets `hnsw.iterative_scan = relaxed_order` per pooled
-connection whenever the installed pgvector is >= 0.8 — with it, the minority filter above returned
-22 rows in 217 ms at 296,800 rows instead of 0 — and reports the installed pgvector version and
-whether iterative scan is active on authenticated `/health`. The bundled compose image is pinned
-to `pgvector/pgvector:0.8.7-pg17` for that floor. CPU-host latencies are unmeasured — the numbers
-above are from the 12-core Main workstation (Postgres itself uses no GPU).
+We measured a `--project` or `--domain` filter on `POST /memory/search` on a copy that we could
+throw away, and we watched it as the corpus grew.
+
+- A filter that most rows match took a 519 ms sequential scan at 74,200 rows. With an expression
+  index, it took 16 ms.
+- A filter that few rows match (1.8%) took 128 ms at 74,200 rows. At 296,800 rows, with HNSW
+  alone, it returned **0 matching rows**. It was the same filter on the same data: not slow, but
+  silently wrong. HNSW gives its candidates before the filter narrows them.
+
+Migration `036_axis_filter_indexes.sql` adds a B-tree expression index on
+`(metadata->>'project')`, the column that the filter compares, and a GIN index on the domains
+array (added for the same reason, not measured). When the installed pgvector is 0.8 or later, the
+gateway sets `hnsw.iterative_scan = relaxed_order` on each pooled connection. With it, the filter
+above returned 22 rows in 217 ms at 296,800 rows. Authenticated `/health` reports the installed
+pgvector version and whether iterative scan is on. The compose image is pinned to
+`pgvector/pgvector:0.8.7-pg17` for that minimum version. We have not measured the times on a
+CPU-only host. The numbers above come from the 12-core Main workstation (Postgres does not use a
+GPU).
 
 ## 17. Inference: the encoders and the reasoning LLM
 
-Two small encoders serve the write and search paths — BGE-M3 embeds, BGE-Reranker-v2-m3 ranks —
-and they came up with the compose stack. Put them on the GPU when the card can hold them. Both
-on one card is tested at 12 GB (Main workstation configurations 1 and 2) and at 8 GB with flash
-attention on (glxvm). A card that cannot hold both is still a working install: d9400 keeps the
-embedder on a 4 GB RX 580 and the reranker on the CPU, and that ran a night of saves and a full
-dream cycle. CPU-only, and a remote embedder with the reranker left on the CPU, were tested too.
-The shipped default is CPU, which works and costs time. The Vulkan pair is in the same compose
-file, off until the lines below are set.
+Two small encoders serve saves and searches: BGE-M3 makes the vectors (embed), and
+BGE-Reranker-v2-m3 ranks the results. They start with the compose stack. Put them on the GPU if
+the card can hold them.
+
+- Both encoders on one card: tested at 12 GB (Main workstation configurations 1 and 2) and at
+  8 GB with flash attention on (glxvm).
+- A card that cannot hold both is still a working install. d9400 keeps the embedder on a 4 GB
+  RX 580 and the reranker on the CPU. It ran a night of saves and a full dream cycle.
+- CPU only, and a remote embedder with the reranker on the CPU, were also tested.
+
+The shipped default is the CPU. It works, and it takes longer. The Vulkan pair is in the same
+compose file and stays off until you set the lines below.
 
 Both encoders on the GPU (12 GB, or 8 GB with `--flash-attn on`):
 
@@ -990,8 +1110,8 @@ GPU_ENCODER_REPLICAS=1
 CPU_ENCODER_REPLICAS=0
 ```
 
-Embedder on the GPU, reranker on the CPU — the tested 4 GB layout, d9400. Set all four, so a
-later edit of the pair-wise lines cannot move the reranker onto the card:
+Embedder on the GPU, reranker on the CPU (the tested 4 GB layout, d9400). Set all four lines, so
+that a later change to the pair lines cannot move the reranker to the card:
 
 ```
 EMBEDDER_GPU_REPLICAS=1
@@ -1000,8 +1120,8 @@ RERANKER_GPU_REPLICAS=0
 RERANKER_CPU_REPLICAS=1
 ```
 
-On a host under about 8 GB of RAM, Neo4j's shipped heap plus pagecache will refuse to boot.
-The small-host preset that did boot:
+On a host with less than about 8 GB of RAM, Neo4j does not start with the shipped heap and page
+cache. Neo4j started with these settings for small hosts:
 
 ```
 NEO4J_HEAP_INITIAL=256M
@@ -1009,189 +1129,198 @@ NEO4J_HEAP_MAX=512M
 NEO4J_PAGECACHE=256M
 ```
 
-`RERANK_MAX_DOC_CHARS` defaults to the embedding window (24570). It is the latency knob for a
-CPU reranker: narrowing a 20-candidate set to 2000 characters took it from 64 s to 30 s and kept
-about half of reranking's gain over plain vector order. The gateway sets no timeout on an
-encoder call. The caller sends its own deadline, and `/health` shows how long each encoder's
-oldest call has been waiting, without changing the health state. `LLAMA_CPU_THREADS` is per
-encoder container. The full list is `shared-memory/.env.example`.
+`RERANK_MAX_DOC_CHARS` defaults to the embedding window (24570). It controls the speed of a CPU
+reranker. When we limited a set of 20 candidates to 2000 characters, the time fell from 64 s to
+30 s, and about half of the gain of reranking over plain vector order remained. The gateway sets
+no time limit on a call to an encoder. The caller sends its own limit, and `/health` shows how
+long the oldest call of each encoder has waited, without changing the health state.
+`LLAMA_CPU_THREADS` applies to each encoder container. `shared-memory/.env.example` has the full
+list.
 
-A third option, on hardware vLLM supports, is to serve the encoders with **vLLM** rather than
-`llama-server`. The embedder needs nothing extra, but **vLLM serving the reranker needs
-`shared-memory/scripts/rerank_shim.py`** in front of it — vLLM answers on `/v1/rerank` and the
-gateway posts to `/v1/reranking`, and the shim rewrites that path and nothing else. See
+On hardware that vLLM supports, you can also serve the encoders with **vLLM** instead of
+`llama-server`. The embedder needs nothing more. **The reranker needs
+`shared-memory/scripts/rerank_shim.py`** in front of vLLM, because vLLM answers on `/v1/rerank`
+and the gateway sends to `/v1/reranking`. The shim changes that path and nothing else. See
 *Serving the encoders with vLLM instead of llama.cpp* in
-[§3](#resources--prerequisites) for the contract and Main workstation configuration 2.
+[§3](#resources--prerequisites) for the details and for Main workstation configuration 2.
 
-**Flash attention on is the GPU encoder's RAM lever.** With it off, an Arc B580 allocated about
-a 1.9 GB compute buffer against about 0.2 GB with it on, and a Radeon RX 580 climbed from about
-1.2 GB to about 2.9 GB during one rerank; with it on that card stayed near 1.3 GB. The GPU
-services in [`shared-memory/ops/postgres_neo4j_limits.yaml`](shared-memory/ops/postgres_neo4j_limits.yaml)
-pass `--flash-attn on`. If that server exits with a status other than 0, SIGINT, or SIGTERM,
-[`encoder_gpu_or_cpu.sh`](shared-memory/ops/encoder_gpu_or_cpu.sh) restarts it in the same
-container on CPU and drops the flag — on CPU the flag raises resident memory, so the CPU
-services in that file do not set it. glxvm (20 GB RAM, online LLM) runs both encoders that way on an 8 GB RX 580.
+**Flash attention saves memory on a GPU encoder.** With it off, an Arc B580 used a compute buffer
+of about 1.9 GB; with it on, about 0.2 GB. A Radeon RX 580 grew from about 1.2 GB to about 2.9 GB
+during one rerank with it off, and stayed near 1.3 GB with it on. The GPU services in
+[`shared-memory/ops/postgres_neo4j_limits.yaml`](shared-memory/ops/postgres_neo4j_limits.yaml)
+pass `--flash-attn on`. If that server exits with a status other than 0, SIGINT or SIGTERM,
+[`encoder_gpu_or_cpu.sh`](shared-memory/ops/encoder_gpu_or_cpu.sh) restarts it on the CPU in the
+same container, without the flag. On the CPU the flag uses more memory, so the CPU services in that
+file do not set it. glxvm (20 GB RAM, online LLM) runs both encoders this way on an 8 GB RX 580.
 
-On CPU, `RERANK_MAX_DOC_CHARS` bounds what the
-reranker scores — a concession, not a free win: capping at 2,000 chars kept about half of
-reranking's improvement in our measurements. Run the encoders however you please — Docker, bare
-`llama-server`, another machine; `EMBEDDER_URL` and `RERANKER_URL` say where the gateway looks,
-and the contract is only that an embedder actually answers at the embedder's address. Serving
-the embedder from another machine is tested: an LM Studio host on the LAN carrying the same
-BGE-M3 returned vectors within cosine 0.9995–0.9997 of the local encoder's on identical text and
-answered ~5× faster on 6K-char inputs than a 6-vCPU local CPU container — with two limits worth
-knowing: that host exposes no rerank endpoint, so the reranker stayed local, and at 8 GB it
-evicts whichever model it is not using, so it can serve the embedder *or* a reasoning LLM, never
-both under dreaming's alternating calls.
+On a CPU, `RERANK_MAX_DOC_CHARS` limits what the reranker scores. That has a cost: with a limit
+of 2,000 characters, about half of the improvement from reranking remained in our measurements.
+
+You can run the encoders in any way: Docker, plain `llama-server` or another machine.
+`EMBEDDER_URL` and `RERANKER_URL` tell the gateway where to look. The only rule is that an
+embedder answers at the address of the embedder.
+
+We tested an embedder on another machine. An LM Studio host on the local network, with the same
+BGE-M3, returned vectors within cosine 0.9995–0.9997 of the local encoder for the same text. It
+answered about 5 times faster on inputs of 6K characters than a local CPU container with 6 virtual
+CPUs. It has two limits:
+
+- the host has no rerank endpoint, so the reranker stayed local;
+- with 8 GB, it unloads from memory whichever model it is not currently using. So it can serve the
+  embedder **or** a
+  reasoning LLM, never both while the dreaming calls them in turn.
 
 ```bash
 llama-server -m bge-m3-Q8_0.gguf --port 8070 --embedding -c 8192 -b 8192 -ub 8192
 llama-server -m bge-reranker-v2-m3-Q8_0.gguf --port 8071 --rerank -c 8192 -b 8192 -ub 8192
 ```
 
-Keep them as separate processes: the embedder is on the critical write path (a save is refused
-rather than stored without a vector); the reranker degrades gracefully to vector order.
+Keep the two as separate processes. The embedder is on the main write path: the system refuses a
+save rather than store it without a vector. The reranker can fail safely, and search then returns
+results in vector order.
 
 ### The capacity instrument — what the gateway knows about your hardware
 
-The gateway derives a capacity record for the host it runs on — at first healthy start, on
-every restart where the hardware or encoder configuration changed, and when measured encoder
-throughput drifts. Each record carries its full provenance (hardware fingerprint, encoder
-configuration, the probe readings it was derived from, and which event triggered it), lives
-in a small local log, and is served on authenticated `/health`; postflight renders it as a
-plain-language verdict. From it come three numbers: the projected worst-case rerank-stage
-service time, the sustainable queue depth against a tolerable wait
-(`CAPACITY_TOLERABLE_WAIT_S`, default 30 s — a measured, human-validated default, not a
-guess), and a proposed reranker memory limit, derived per host and never applied for you. The client
-reads the same record: `memory_bridge.py` sizes its search wait from the gateway's projection,
-so on a slow CPU host a search answers late rather than being abandoned by its own timeout —
-the failure two test hosts showed before that was fixed.
+The gateway makes a capacity record for its host. It makes one at the first healthy start, when a
+restart finds changed hardware or encoder settings, and when the measured speed of the encoders
+drifts. Each record states where it comes from: a fingerprint of the hardware, the encoder
+settings, the probe readings and the event that caused it. The record is in a small local log,
+authenticated `/health` shows it, and postflight turns it into a plain verdict.
 
-The division of labor is deliberate. **The probe measures what the machine can do. The
-policy defines how much latency you are willing to tolerate. The queue bound keeps operation
-inside that region. The memory limit prevents the model from being violated when reality
-differs from the derivation.** The first is measurement, the second is your call, the third
-is arithmetic (Little's law: no more than *tolerable wait ÷ service time* requests may be in
-the system if every one is to leave in time), and the fourth is the safeguard you choose to
-apply — the reranker is the one component it may sacrifice, because it is the one with a
-graceful fallback.
+The record gives three numbers:
+
+- the estimated worst time of the rerank step;
+- the queue length that keeps the wait acceptable (`CAPACITY_TOLERABLE_WAIT_S`, default 30 s, a
+  default that we measured and a person checked);
+- a proposed memory limit for the reranker, computed for each host and never applied for you.
+
+The client reads the same record. `memory_bridge.py` sets how long it waits for a search from the
+estimate of the gateway. So on a slow CPU host, a search answers late instead of being dropped by
+its own time limit. Two test hosts showed that failure before we fixed it.
+
+We divide the work on purpose. **The probe measures what the machine can do. The policy says how
+much delay you accept. The queue limit keeps the system inside that range. The memory limit protects
+the host when reality differs from the estimate.** The first is a measurement. The
+second is your choice. The third is arithmetic (Little's law: the number of requests in the system
+must not exceed *acceptable wait ÷ service time*, if each one is to finish in time). The fourth is
+a safety measure that you choose to apply. The reranker is the only part that it may sacrifice,
+because only the reranker has a safe fallback.
 
 ### What a small GPU buys the encoders — measured
 
-The encoders are where a GPU pays for itself. Both models are 0.6 GiB Q8_0 files. On the 12 GB
-card the pair ran side by side. Search with both encoders on a 12-core CPU was 28–33 s.
-Configuration 1, both encoders on that card under llama.cpp, searched in 8.53 s, and reranked
-20 × 6K-character documents in 4.7 s. d9400 is the step down from that: the embedder stays on the 4 GB card (672 MB, flat;
-500/3,000/6,000-char embeds in 0.06/0.19/0.38 s) and the reranker stays on the six CPU cores
-(~106 s per 20 × 5.8K-char documents). That split completed a night of saves and a full dream
-cycle. Putting both encoders on that 4 GB card at the full 8192 geometry did not: the batch
-buffers overflowed, the reranker fell back to host RAM at 7.9 GB resident, and consolidation
-failed at the vectorise step while search still answered. CPU and GPU embeddings of the same
-text agree to cosine 0.9996, so moving the embedder onto the card does not move the stored space.
+The GPU pays for itself at the encoders. Both models are 0.6 GiB Q8_0 files.
 
-One honest wrinkle from sharing a card: called solo, each service is a metronome (the reranker's
-latency varied by ~1 ms). Called concurrently, means rise modestly — reranker ×1.2, embedder
-×1.8 — but latency stops being deterministic: the reranker's p95 roughly doubles. Nothing
-fails; everything stays far below the CPU baseline; but if you need flat tails under sustained
-parallel load, that is the argument for giving each encoder its own small card rather than for
-more VRAM on one.
+- On a 12-core CPU, a search with both encoders took 28–33 s.
+- Configuration 1 has both encoders on a 12 GB card under llama.cpp. A search took 8.53 s, and a
+  rerank of 20 documents of 6K characters took 4.7 s.
+- d9400 is the next step down. The embedder stays on the 4 GB card (672 MB, constant; embeds of
+  500, 3,000 and 6,000 characters took 0.06, 0.19 and 0.38 s). The reranker stays on six CPU cores
+  (about 106 s for 20 documents of 5.8K characters). This split completed a night of saves and a
+  full dream cycle.
 
-The **reasoning LLM** on `:5000` is yours to run — LM Studio or any OpenAI-compatible server —
-and it can be a pool: `LLM_BACKENDS="url@weight,…"` load-balances the dreaming across several
-backends (one per GPU, or remote; a pool member may even be a cloud API via
-`LLM_BACKENDS_JSON`, with credentials resolved from the environment and never written to disk).
-Clients never know the difference; the gateway owns the routing.
+Both encoders on that 4 GB card with the full 8192 window did **not** work. The batch buffers
+overflowed, the reranker moved to host memory with 7.9 GB, and consolidation failed at the step
+that makes vectors, while search still answered. A CPU and a GPU give the same vectors for the same
+text to cosine 0.9996, so moving the embedder to the card does not shift the stored vector space.
+
+Sharing a card has one cost. When called alone, each service is very steady (the delay of the
+reranker varied by about 1 ms). When both are called at once, the average delay rises a little
+(reranker 1.2 times, embedder 1.8 times), but the delay is no longer steady: the reranker's p95
+delay roughly doubles. Nothing fails, and everything stays far faster than on a
+CPU. If you need steady delays under constant parallel load, give each encoder its own small card
+instead of adding VRAM to one.
+
+The **reasoning LLM** on `:5000` is yours to run, with LM Studio or another OpenAI-compatible
+server. You declare it, and any others, in `LLM_BACKENDS_JSON`. The declared backends form a pool
+that can be local or remote, and can include a cloud API. Keys come from the environment or a file
+and never go into `LLM_BACKENDS_JSON`. Clients see no difference: the gateway does the routing.
 
 ### Mixing models — and who decides what runs where
 
-A pool stops being simple the moment its members stop being identical. A second GPU with a
-smaller card, a big-context model on another machine, a paid cloud API kept for the jobs the
-local cards can't hold — each is useful, and each breaks the assumption that any backend can
-take any job. The `.env` lets you say so per backend, in `LLM_BACKENDS_JSON`:
+A pool is simple only while all its members are the same. A second GPU with a smaller card, a
+model with a large context on another machine, or a paid cloud API for jobs that your cards cannot
+hold: each is useful, and each breaks the idea that any backend can take any job. You describe each
+backend in `LLM_BACKENDS_JSON`:
 
-- **`url`** — the backend's API base. That is the JSON key. OpenAI SDK's `base_url` is a different name and is ignored (the entry is excluded; dreaming then looks down).
-- **`roles`** — which dreaming functions this backend may serve (`extract`,
-  `judge`). Leave it out and the backend serves nothing until you also declare
-  `private_ok: true` — saying what a backend is for is now part of declaring it.
-- **`n_ctx`** — the model's usable context. Declared, it lets the gateway keep a job that
-  cannot fit away from a backend that would truncate it.
-- **`private_ok`** — may record content land here as ordinary, unrestricted traffic?
-  Nothing defaults to yes any more: every backend, local or credentialed, serves only
-  what its entry explicitly declares — the installer asks you to choose out loud.
-- **`max_inflight`** — how many simultaneous requests this backend may hold, for the
-  metered or fragile ones.
+- **`url`** (required): the base address of the backend. The key is `url`. The name `base_url`
+  from the OpenAI SDK is ignored, and the entry is then excluded (and the dreaming looks down).
+- **`n_ctx`** (required): the context size of the model. The gateway does not send a job that
+  cannot fit to this backend.
+- **`max_output_tokens`** (required): the largest reply that the gateway asks for.
+- **`priority`** (optional, default 1): a lower number is tried first.
+- **`token_env`** (optional): the **name** of the variable that holds the key, never the key.
+- **`model`** (optional): the model name that the gateway writes into each request. A cloud service
+  needs its real name.
+- **`max_inflight`** (optional): the largest number of requests at once, for a paid or fragile
+  backend.
 
-The dilemma these knobs settle is real and worth stating plainly: an external LLM trades
-**privacy** — record content leaves the machine — for **lower VRAM demands and a bigger
-context** than the cards in the box. There is no universally right answer; there is only
-your answer, per function, per install. Naming a provider's entry `roles: ["judge"]` says
-insight folds may go out but raw record enrichment never does; `private_ok: true` says the
-provider is trusted like a local card; leaving both unsaid leaves the backend configured
-but never selected: the gateway boots, says so at startup and in `check_config`, and waits
-for your declaration.
+`shared-memory/ops/README.md` lists every field.
 
-Three properties hold however you configure it:
+**A declared backend is a trusted backend.** Every backend that you declare can receive the content
+of your records, and serves both the REM and NREM daemons. A choice stands behind this: an external
+LLM gives up **privacy**, because record content leaves your machine, in exchange for **less VRAM
+and a larger context** than your cards give. There is no answer that is right for everyone, only
+yours. If you do not want content to leave, do not declare that backend. The gateway ignores the
+old keys `roles` and `private_ok`, and warns you.
 
-- **One decision-maker.** The gateway alone decides which model serves which job. Daemons
-  only declare what *kind* of work they carry; nothing a client sends can steer work onto
-  a paid or external model.
-- **The gateway keeps score.** Every request routed to a model counts against it exactly
-  as long as it runs and is released the moment it finishes or fails — so "how busy is
-  each model" is always a true number, and a capped external model can never be flooded by
-  several daemons arriving at once.
-- **Loud refusals, never silent fallbacks.** If no model is allowed to take a job —
-  privacy, function, or size — the framework says so in a structured error rather than
-  quietly sending the work somewhere you did not permit. The affected record simply waits;
-  a configuration gap is never treated as a defect in your data.
+Three things are true in every configuration:
 
-One consequence deserves its own sentence: a fleet whose *only* members are external
-providers with a full `roles` list is a fleet where the dreaming runs — and bills —
-externally. That is not a trap; it is exactly what listing both roles asks for.
-The knobs state your policy; they do not second-guess it.
+- **One place decides.** The gateway alone decides which model serves each job. Nothing that a
+  client sends can move work to a paid or external model. The gateway tries backends in this order:
+  lowest `priority`, then smallest context that fits, then a local one before a remote one, then
+  the one with the fewest requests.
+- **The gateway counts.** Each request counts against its model only while it runs, and is released
+  as soon as it finishes or fails. So
+  the figure for how busy a model is stays true, and many daemons that arrive together cannot
+  flood a limited external model.
+- **It refuses loudly.** If no backend can take a job, for example because none is declared or the
+  job is too large for every backend, the gateway returns a structured error instead of falling back
+  silently to a backend that cannot fit it. The record waits, and a gap in the configuration is
+  never treated as a fault in your data.
 
-The authenticated `/health` payload counts tokens and request latency per backend (with a
-last-event timestamp each), and can carry your own price-per-million metadata for a
-dashboard to multiply — the gateway itself never reads prices. **These counters reset on
-every gateway restart** — they are per-lifecycle by design, so compute dashboard deltas
-restart-aware (the paired timestamps are what make that possible), and never read a
-post-restart drop as negative usage. The gateway also writes one summable token line per
-backend to its log on shutdown, so lifetime accounting survives restarts in the journal
-even though the live counters do not.
+If all declared backends are external, the dreaming runs, and costs money, externally.
+
+Authenticated `/health` counts tokens and request time for each backend, with the time of the
+last event. It can carry your own price per million tokens, which a dashboard can multiply; the
+gateway never reads prices for its own decisions. **These counters reset at each gateway
+restart.** They are for one run only, so a dashboard must compute differences with restarts in
+mind (the time stamps make that possible) and must not read a drop as negative use. At shutdown the
+gateway also writes one line for each backend, with token totals that you can add up, so the log
+keeps the history even though the live counters do not.
 
 ### No local LLM at all — tested, not asserted
 
-The VRAM-constrained configuration this section keeps gesturing at has now been run for
-real: both local models stopped, one metered provider as the entire pool, overnight. The
-dreaming ran — enrichment routed to the provider and succeeded, folds formed — and the
-whole night, probes and debugging included, cost **eighteen thousand tokens: under a
-cent**. A second provider on a second host confirmed the shape: one complete dreaming run —
-thirty requests, ~106,000 tokens, under two minutes, zero failures — and a night of saves,
-enrichment and consolidation through to insight on it. Enrichment of a typical record lands near one token per character of content, a
-few seconds of latency per call — numbers that do not matter to a background daemon and
-barely matter to a wallet. The security posture holds while it happens: the provider key
-lives in a mode-600 file outside the repo and is referenced by path (`*_API_KEY_FILE`),
-the gateway's own token wall stands between the network and that key — an unauthenticated
-request gets 401, and the anonymous `/health` shape stays three harmless keys — and the
-telemetry reports `has_credential` as a boolean, never the material.
+We ran the small-memory setup that this chapter describes: both local models stopped, one paid
+provider as the whole pool, for one night. The dreaming ran, enrichment went to the provider and
+succeeded, and folds formed. The whole night, with probes and debugging, used **18,000 tokens,
+less than a cent**. A second provider on a second host confirmed it: one complete dreaming run of
+30 requests and about 106,000 tokens took under two minutes with no failures, and a night of
+saves, enrichment and consolidation reached an insight on it. Enrichment of a typical record uses
+about one token for each character, and each call takes a few seconds. A background daemon does
+not notice that, and your wallet hardly does.
 
-And with no LLM anywhere? The system does not die. Saves, semantic search, the graph,
-facts, decisions and retrospectives all keep working on the encoders alone. What waits is
-the dreaming: records queue durably in the outbox ledger, and thematic summaries and
-insights are simply not formed until a backend appears — then it catches up. A missing
-model is a pause, never a loss.
+The security stays in place while this happens. The provider key is in a file with mode 600
+outside the repository, and you name the file by its path (`*_API_KEY_FILE`). The gateway's own
+token check stands between the network and the key: a request without a token gets 401, and the
+anonymous `/health` reply stays three harmless fields. The telemetry reports only whether a
+backend has a key (`has_credential`), never the key.
 
-> **Never call `:8070`/`:8071` directly** — the gateway on `:8888` is what enforces one shared
-> embedding space. And never point `EMBEDDER_URL` at the reranker: asked to embed, it answers
-> HTTP 200 with a right-shaped, meaningless vector. The silent failures are the ones worth
-> memorising.
+What if there is no LLM anywhere? The system does not stop. Saves, semantic search, the graph,
+facts, decisions and retrospectives all work with the encoders alone. The dreaming waits: records
+stay safely in the queue, and no thematic summaries or insights form until a backend appears. Then
+the system catches up. A missing model is a pause, never a loss.
+
+> **Never call `:8070` or `:8071` directly.** The gateway on `:8888` enforces one shared vector
+> space. Never point `EMBEDDER_URL` at the reranker: asked to embed, it answers HTTP 200 with a
+> vector of the right shape and no meaning. The silent failures are the ones to remember.
 
 ## 18. The gateway
 
-One endpoint, all agents, same vector space. Every tool points at `http://localhost:8888`; the
-gateway routes embeddings to the embedder, reranking to the reranker, everything else to the
-reasoning pool — and behind the same port it runs the coordinator (all database I/O, per-entity
-locking, the outbox that keeps the two stores atomic) and supervises both dreaming daemons with
-watchdogs.
+There is one address for all agents and one shared vector space. Every tool points at
+`http://localhost:8888`. The gateway sends embeddings to the embedder, reranking to the reranker
+and other requests to the pool of reasoning models. Behind the same port, it runs the coordinator
+(all database work, locks for each entity, and the outbox that keeps the two databases atomic) and
+watches both dreaming daemons with watchdogs.
 
 ```bash
 uv run --no-project --with-requirements requirements-gateway.lock python shared-memory/scripts/hive_mind_proxy.py 8888
@@ -1200,45 +1329,48 @@ curl -H "Authorization: Bearer $AGENT_TOKEN" http://localhost:8888/health
 # without a token, an auth-configured gateway answers only {"status","version","api_version"}
 ```
 
-Run it supervised: a terminal-launched gateway dies with the login session. The `systemd --user`
-unit in [`shared-memory/ops/`](shared-memory/ops/) plus `loginctl enable-linger` gives you a
-gateway that survives logout and reboot; operate it with
+Run the gateway under a supervisor, because a gateway that you start from a terminal stops when
+you log out. The `systemd --user` unit in [`shared-memory/ops/`](shared-memory/ops/) together with
+`loginctl enable-linger` keeps the gateway running after logout and after a machine reboot. Control
+it with
 `systemctl --user restart hive-mind-gateway.service`.
 
-The gateway binds to localhost by default. `PROXY_BIND=0.0.0.0` opts into wider exposure — do
-that only over an encrypted overlay (Tailscale, WireGuard); bearer tokens are plaintext over
-HTTP. See [SECURITY.md](SECURITY.md).
+By default, the gateway listens only on your own machine. `PROXY_BIND=0.0.0.0` opens it wider.
+Do that only over an encrypted network such as Tailscale or WireGuard, because bearer tokens
+travel as plain text over HTTP. See [SECURITY.md](SECURITY.md).
 
-The whole topology this chapter describes — agents on top, the gateway and both dreaming
-daemons in the middle, the two stores and the inference pool underneath — can be watched live:
-the companion dashboard ([shared-memory-monitor](https://github.com/KanenasInGreece/Shared_Memory_Monitor))
-renders the gateway's own telemetry surface as the running architecture, with per-link activity
-since the previous poll and a time slider over the history. It connects through a read-only
-token like any other agent ([§19](#19-tokens-and-agents)) — no database access, no privileged
-path.
+You can watch the whole layout of this chapter live: the agents on top, the gateway and the two
+dreaming daemons in the middle, and the two databases and the model pool below. The companion
+dashboard ([shared-memory-monitor](https://github.com/KanenasInGreece/Shared_Memory_Monitor)) draws
+the gateway's own telemetry as the running system, with the activity on each link since the last
+check and a time slider for the history. It connects with a read-only token, like any other agent
+([§19](#19-tokens-and-agents)). It has no access to the databases and no privileged access.
 
 ![The live architecture, as the companion dashboard renders it](assets/monitor-live-architecture.png)
 
 ## 19. Tokens and agents
 
-Identity is the foundation of provenance, so it is set up once and enforced always:
+Identity is the basis of provenance, so you set it up once and the system always checks it:
 
 ```bash
 bash shared-memory/scripts/bootstrap_tokens.sh
 ```
 
-mints one token per agent, writes the registry (`AGENT_TOKENS`, digest form) into the gateway
-`.env`, and writes each LOCAL agent's token straight into its own skill `.env` (mode 600) —
-nothing is printed here to save. A REMOTE agent's token needs `--reveal <name>` on this same
-invocation (a later, separate run is a full rotation). One token per agent, never shared —
-the gateway stamps every record's `source` from the token, and that stamp is the only thing that
-distinguishes one origin from another. Roles can narrow a token: `AGENT_ROLES=monitor:read`
-confines the companion dashboard to reading; a `backup:admin` token is confined to `/admin/*`
-(quiesce and the outbox drain census at `GET /admin/outbox`).
-The dreaming daemons authenticate the same way — enrichment never claims ownership of the facts
-it enriches.
+This command creates one token for each agent. It writes the list of tokens (`AGENT_TOKENS`, as
+digests) into the gateway `.env`, and writes the token of each LOCAL agent directly into that
+agent's skill `.env` (mode 600). It prints no token for you to save. A REMOTE agent needs
+`--reveal <name>` in this same command, because a later run replaces all tokens.
 
-Installing a client is copying the skill package (every file `MANIFEST.txt` lists) into the agent's skills directory:
+- Give each agent its own token. Do not share tokens. The gateway writes the `source` of every
+  record from the token, and that is the only thing that tells one origin from another.
+- A role can limit a token. `AGENT_ROLES=monitor:read` limits the companion dashboard to reading.
+  A `backup:admin` token can use only `/admin/*`: to quiesce writes and daemons, and to read the
+  count of waiting outbox items at `GET /admin/outbox`.
+- The dreaming daemons authenticate in the same way. Enrichment never claims that the daemon owns
+  the facts that it enriches.
+
+To install a client, copy the skill package (every file that `MANIFEST.txt` lists) into the skills
+folder of the agent:
 
 | Agent | Skill directory | Invocation |
 |---|---|---|
@@ -1250,63 +1382,81 @@ Installing a client is copying the skill package (every file `MANIFEST.txt` list
 | opencode | **skill:** reads `~/.claude/skills/shared-memory/` (Claude Code's directory, by opencode's design) · **MCP:** connector in `opencode.jsonc` ([§21](#21-the-mcp-install-any-mcp-host-one-connector)) | `/shared-memory` via the skill · MCP tools |
 | OpenClaw | the CLI skill, the same package as the other agents | exercised as a client against a live gateway |
 
-**opencode, tested three ways.** As a *skill* client it reads Claude Code's skill directory by design
-— exercised on a test host where opencode is the only agent, and that is the condition: on a host
-that also runs Claude Code, the same behaviour makes opencode present **Claude Code's token** and
-write records as `claude`. Measured, and the containment is three layers deep: set
-`OPENCODE_DISABLE_CLAUDE_CODE=1` in opencode's environment, deny skills in its config
-(`"skill": {"*": "deny"}`), and deny reads of `~/.claude/**` (and every other agent's home and
-`~/.shared-memory/**`) in its permissions — then give it its own identity through the *MCP*
-connector, which is the second tested path (Main workstation and the test host, read-only and
-write roles). As an *installer* it set the framework up on the bare-metal test host from `OPERATE.md`,
-ran the documented upgrade there later, and verified the fixes by inspecting state rather than
-trusting output.
+**opencode, tested three ways.**
 
-Put the agent's `AGENT_TOKEN` in the skill's `.env`, then verify from any shell:
+1. **As a skill client.** opencode reads the skill folder of Claude Code by design. We tested this on
+   a host where opencode is the only agent, and that condition matters. On a host that also runs
+   Claude Code, the same behaviour makes opencode present **the token of Claude Code** and write
+   records as `claude`. We measured this. To contain it, do all three:
+   - set `OPENCODE_DISABLE_CLAUDE_CODE=1` in the environment of opencode;
+   - deny skills in its configuration (`"skill": {"*": "deny"}`);
+   - deny reads of `~/.claude/**`, the home of every other agent and `~/.shared-memory/**` in its
+     permissions.
+
+   Then give it its own identity through the *MCP* connector.
+2. **Through the MCP connector.** We tested it on the Main workstation and the test host, with
+   read-only and write roles.
+3. **As an installer.** It set up the framework on the bare-metal test host from `OPERATE.md`, ran
+   the documented upgrade there later, and checked the fixes by looking at the state, not by
+   trusting the output.
+
+Put the `AGENT_TOKEN` of the agent in the skill `.env`, and then check it from any shell:
 
 ```bash
 uv run --with httpx python ~/.claude/skills/shared-memory/scripts/memory_bridge.py doctor
 ```
 
-The complete client contract — every command, field, and refusal, with the reasoning behind each
-— is [`shared-memory/SKILL.md`](shared-memory/SKILL.md). Keep installed skills current with
-`update_skill.sh` (fetches fresh copies, never overwrites your `.env` — new keys are appended, existing ones left alone).
+[`shared-memory/SKILL.md`](shared-memory/SKILL.md) holds what an agent follows: the commands, the
+refusal codes and worked examples. [`USAGE.md`](shared-memory/USAGE.md) describes each reply field. Keep installed skills up to date with
+`update_skill.sh`. It gets new copies and never overwrites your `.env`: it adds new keys and keeps
+the ones that you have.
 
 ## 20. Remote clients
 
-The client is thin enough to run anywhere with Python and a route to the gateway. Register a
-token under a name that identifies tool and machine (`laptop-agy`), tunnel the port, install the
-skill, point its `.env` at the tunnel:
+The client is small enough to run anywhere that has Python and a route to the gateway.
+
+1. Register a token under a name that states the tool and the machine (`laptop-agy`).
+2. Open a tunnel to the gateway port.
+3. Install the skill.
+4. Point its `.env` at the tunnel:
 
 ```bash
 ssh -N -L 8888:localhost:8888 user@gateway-host          # keep running; or a ~/.ssh/config entry
 printf 'AGENT_TOKEN=tok_...\nCOORDINATOR_URL=http://localhost:8888\n' > ~/.gemini/skills/shared-memory/.env
 ```
 
-Docker, databases, models and `nvtop` stay on the host; the remote machine needs none of them.
-The identity is the token: the graph knows which machine contributed which fact.
+Docker, the databases, the models and `nvtop` stay on the host. The remote machine needs none of
+them. The token is the identity: the graph knows which machine added which fact.
 
 ## 21. The MCP install: any MCP host, one connector
 
-The MCP surface is the second front door to the same gateway: any MCP host can mount the memory
-this way, and the connector is client-deployable like the CLI skill — install a copy where the
-MCP host runs, give it a token and a route to the gateway. LM Studio, a coding agent
-(opencode, read-only role) and GitHub Copilot in VS Code (read-only, both of its config
-surfaces) are the examples we have exercised end to end, not defaults the surface assumes. The
-connector lives in the
-[`mcp/`](mcp/) folder — server, system prompt and config template together, with its own
-[`mcp/README.md`](mcp/README.md) covering what it exposes, how it deploys and how it
-authenticates. The Copilot walkthrough — two config files with different keys, where the token
-lives on each, and the one trap that cost us the first run — has its own page:
-[`Documentation/vscode-copilot-mcp.md`](shared-memory/Documentation/vscode-copilot-mcp.md).
+MCP is the second front door to the same gateway. Any MCP host can use the memory this way. You
+can deploy the connector to any client machine, as with the CLI skill: install a copy where the
+MCP host runs, and give it a token and a route to the gateway. We have tested LM Studio, a coding
+agent (opencode, with a read-only role) and GitHub Copilot in VS Code (read-only, with both of its
+configuration files) from start to end. They are examples, not limits.
 
-Coding agents that speak MCP — opencode is the one running here — mount the same connector
-without any `mcp.json`: register it as a local MCP server in the agent's own config, and keep
-the token out of that config entirely by pointing `VECTOR_SKILL_ENV` at a client-only `.env`
-that holds nothing but this agent's `AGENT_TOKEN`. Mint that token with the additive path
-(`bootstrap_tokens.sh --add <name> --mcp --install-path <dir>/.env`, `--role read` if the agent
-should only ever search) and the file lands at mode 600 without the value passing through
-anyone's hands. The shape, in OpenCode 1.18.x `opencode.jsonc` (keys go **directly** under `mcp`, not under `mcp.servers`; `command` is one array; the env-var key is `environment`, not `env`; do not copy `mcp/mcp.json`'s Cursor/Claude `command`/`args`/`env` block — 1.18 drops that as "no MCP servers configured"):
+The connector is in the [`mcp/`](mcp/) folder: the server, the system prompt and the configuration
+template, with its own [`mcp/README.md`](mcp/README.md) that says what it offers, how to deploy it
+and how it authenticates. A separate page walks through Copilot:
+[`Documentation/vscode-copilot-mcp.md`](shared-memory/Documentation/vscode-copilot-mcp.md). It
+covers the two configuration files with different keys, where the token goes in each one, and the
+one trap that cost us the first run.
+
+Coding agents that speak MCP (opencode is the one that runs here) use the same connector without
+any `mcp.json`:
+
+1. Register it as a local MCP server in the configuration of the agent.
+2. Keep the token out of that configuration: set `VECTOR_SKILL_ENV` to a `.env` for this client
+   only, which holds nothing but the `AGENT_TOKEN` of this agent.
+3. Create that token without replacing existing tokens: `bootstrap_tokens.sh --add <name> --mcp
+   --install-path <dir>/.env` (add `--role read` if the agent should only search). The file gets
+   mode 600, and nobody sees the value.
+
+This is the shape in OpenCode 1.18.x `opencode.jsonc`. Put the keys **directly** under `mcp`, not
+under `mcp.servers`. `command` is one array. The key for environment variables is `environment`,
+not `env`. Do not copy the `command`, `args` and `env` block from `mcp/mcp.json`, which is for
+Cursor and Claude: OpenCode 1.18 drops it as "no MCP servers configured".
 
 ```jsonc
 {
@@ -1331,22 +1481,28 @@ anyone's hands. The shape, in OpenCode 1.18.x `opencode.jsonc` (keys go **direct
 }
 ```
 
-Name `uv` by absolute path (`command -v uv`). Point at the **walled copy**, never the checkout's `mcp/`. Search can take tens of seconds; OpenCode's default MCP timeout is 5 s. After writing: `opencode mcp list` must show `shared-memory connected`.
+Give `uv` as a full path (find it with `command -v uv`). Point at the **separate copy** of the
+connector, never at the `mcp/` folder of your checkout. A search can take tens of seconds, and the
+default MCP time limit of OpenCode is 5 s. After you save the file, `opencode mcp list` must show
+`shared-memory connected`.
 
-Give the agent the search-first conduct from
-[`mcp/CONSTITUTION_SNIPPET_MCP.md`](mcp/CONSTITUTION_SNIPPET_MCP.md) in whatever instruction
-file it reads — that file is the MCP counterpart of the CLI skill's constitution snippet
-(`mcp/system-prompt.md` carries the same rules for an LLM server configured by a system
-prompt), and the tool names it teaches (`hybrid_search_and_rerank`, `graph_query`) are exactly
-what the server exposes. `graph_query` (and the CLI `graph` / named `query` templates that
-POST `/memory/graph`) requires a `full` or `admin` token; a `read` token gets 403.
-`hybrid_search_and_rerank`, lineage, and telemetry remain available to `read`.
-At save, `visibility` must be `global`, `scope`, or `private` (default `global`); `visibility=scope`
-requires a non-empty `scope` string.
+Give the agent the search-first rules from
+[`mcp/CONSTITUTION_SNIPPET_MCP.md`](mcp/CONSTITUTION_SNIPPET_MCP.md) in the instruction file that
+it reads. That file is the MCP version of the constitution snippet of the CLI skill
+(`mcp/system-prompt.md` carries the same rules for an LLM server that takes a system prompt). The
+tool names that it teaches (`hybrid_search_and_rerank`, `graph_query`) are exactly the ones that
+the server offers.
 
-Register `mcp/vector-skill.py` in `mcp.json` with the coordinator URL and the `lm_studio` token in
-the `env` block — the token is not optional; without it every call 401s. Restart LM Studio
-completely after any token change (MCP servers read their environment once, at spawn).
+- `graph_query` (and the CLI `graph` and named `query` commands that send to `/memory/graph`) needs
+  a `full` or `admin` token. A `read` token gets 403.
+- `hybrid_search_and_rerank`, lineage and telemetry work with a `read` token.
+- At save, `visibility` is `global`, `scope` or `private` (default `global`). With
+  `visibility=scope`, you must give a `scope` that is not empty.
+
+Register `mcp/vector-skill.py` in `mcp.json` with the coordinator address and the `lm_studio`
+token in the `env` block. The token is not optional: without it, every call gets 401. Restart LM
+Studio completely after any change of the token, because MCP servers read their environment once,
+at start.
 
 ```json
 "rag-orchestrator": {
@@ -1356,20 +1512,23 @@ completely after any token change (MCP servers read their environment once, at s
 }
 ```
 
-Do **not** register a direct database MCP server alongside it — for either store. A raw Bolt or
-SQL connection bypasses read authorization, locking, atomicity and deduplication; it can read
-every private record and write rows invisible to search. `rag-orchestrator` already covers
-retrieval and writes through the authorized path; a database MCP adds no capability, only an
-unguarded route to the same data. Web search is a pluggable second MCP slot (a Tavily
+Do **not** register a direct database MCP server beside it, for either database. A raw Bolt or SQL
+connection goes around the read permissions, the locks, the atomic writes and the duplicate check.
+It can read every private record and write rows that search cannot see. `rag-orchestrator`
+already covers search and writes through the authorized path. A database MCP server adds no new
+capability, only an unguarded route to the same data. You can add web search as a second MCP server
+(a Tavily
 example ships in `mcp/mcp.json`).
 
 ## 22. Backups and restore
 
-Both stores must be backed up — Postgres is the source of truth, but the graph holds
-non-derivable state. One script captures both as a consistent set: it quiesces the gateway
-(writes shed politely, daemons fenced, outbox drained; reads keep flowing; auto-resume on any
-exit), dumps Postgres and exports the graph, and writes a manifest whose presence marks a
-complete set.
+You must back up both databases. Postgres is the source of truth, but the graph holds state that
+you cannot rebuild from it. One script captures both as one consistent set:
+
+1. It pauses writes on the gateway. Writers get a polite refusal, the daemons pause, and the outbox
+   drains. Reads continue, and the system resumes by itself whatever way the script ends.
+2. It dumps Postgres and exports the graph.
+3. It writes a manifest. The manifest marks a set as complete.
 
 ```bash
 bash shared-memory/ops/backup.sh              # full quiesced backup
@@ -1377,14 +1536,14 @@ bash shared-memory/ops/backup.sh --verify     # integrity-check the latest set
 bash shared-memory/ops/restore.sh             # ground-up restore (bring stores up empty first)
 ```
 
-Schedule it with cron or the shipped `systemd --user` timer. The admin token it needs is
-confined to `/admin/*` — it can read the outbox drain census at `GET /admin/outbox`, never
-memory records. Policy — schedule, retention, destination, encryption — is yours; retention
-and destination are set in `.env`.
+Run it on a schedule with cron or the shipped `systemd --user` timer. The admin token that it needs
+can use only `/admin/*`: it can read the count of waiting outbox items at `GET /admin/outbox`, but
+never memory records. The policy is yours: schedule, how long to keep sets, where to put them and
+encryption. Set the retention and the destination in `.env`.
 
 ## 23. Testing
 
-All tests are fully mocked — no live database or gateway required. From the project root:
+All tests use mocks, so they need no live database or gateway. Run them from the project root:
 
 ```bash
 uv run --with pytest --with pytest-asyncio --with fastmcp \
@@ -1393,23 +1552,25 @@ uv run --with pytest --with pytest-asyncio --with fastmcp \
        pytest tests/ -v
 ```
 
-The pre-PR run is that command plus `--with numpy`.
+Before a pull request, run that command with `--with numpy` added.
 
-Every `uv run --with` in this README resolves dependencies fresh, which is fine for trying
-things out. To reproduce the exact dependency versions this framework is developed and tested
-against, `requirements.lock` pins the full runtime tree (hashes included, audited for known
-CVEs at generation time): `uv venv && uv pip sync requirements.lock`. The floors live in
-`requirements.txt`; dev extras in `requirements-dev.txt`.
+Every `uv run --with` in this README resolves unpinned dependencies fresh, which is fine when you
+try things out. To get the exact versions that we develop and test against,
+`requirements.lock` pins the whole runtime tree (with hashes, checked for known CVEs when we made
+it): `uv venv && uv pip sync requirements.lock`. The minimum versions are in `requirements.txt`,
+and the development extras in `requirements-dev.txt`.
 
-**Live verification — what the mocked suite cannot prove, `postflight.sh` does on a running
-install** ([§3](#3-quick-start) step 9): liveness and payload shape, the client/gateway contract,
-fresh-install schema parity against the live database, the write and read paths, a performance
-baseline, and a real completion through the reasoning backend (skipped, never failing, where none is
-configured). It is run on the Main workstation and on both test hosts at every release; after
-the v0.9.55–0.9.57 releases — which moved the database images to PostgreSQL 17.11, pgvector 0.8.6
-and Neo4j 5.26.30 and added the axis-filter indexes — it passed on all three (2026-08-25), in
-re-baseline mode on the two test hosts whose corpora already carry live summaries. The token it needs
-is exported in the operator's own shell; it never passes through an agent.
+**Live verification: `postflight.sh` proves on a running install what the mocked tests cannot**
+([§3](#3-quick-start), step 9): that the gateway answers in the right shape, that the client and
+gateway agree on the contract, that a new install has the same schema as the live database, and that
+writing and reading work. It also measures a speed baseline. It also reports the result of the last
+request
+to the reasoning LLM; that check can warn but never fails the run. We run it on the Main
+workstation and our other hosts at every release. After the v0.9.55–0.9.57 releases, which moved
+the database images to PostgreSQL 17.11, pgvector 0.8.6 and Neo4j 5.26.30 and added the
+axis-filter indexes, it passed on the three hosts of that time (2026-08-25), in re-baseline mode
+on the two test hosts whose data already held live summaries. You export the token that it needs
+in your own shell. It never goes through an agent.
 
 ---
 
@@ -1417,50 +1578,55 @@ is exported in the operator's own shell; it never passes through an agent.
 
 ## 24. Where the mechanism lives
 
-Engineers are pointed at the code. The outbox that keeps two stores atomic, the idempotent save
-path, the gates and thresholds of the dreaming cycle, the exact telemetry contract — each is
-documented where it is implemented: the scripts under `shared-memory/scripts/` (including `rerank_shim.py`, the optional path translator for serving the reranker with vLLM), the schema in
-[`Documentation/schema.md`](shared-memory/Documentation/schema.md), the operations runbook in
-[`Documentation/server-setup.md`](shared-memory/Documentation/server-setup.md), the migration
-chain and its verifiers under `shared-memory/migrations/`, the client contract in
-[`SKILL.md`](shared-memory/SKILL.md), and the invariants in `tests/`. The
-[CHANGELOG](CHANGELOG.md) and the release history record how the system got here.
+Engineers, read the code. Each topic below is documented where it is built:
+
+- the outbox that keeps the two databases atomic, the save that you can safely repeat, the limits
+  and checks of the dreaming cycle, and the exact telemetry contract: the scripts under
+  `shared-memory/scripts/` (with `rerank_shim.py`, the optional path translator for a vLLM
+  reranker);
+- the schema: [`Documentation/schema.md`](shared-memory/Documentation/schema.md);
+- the operations runbook: [`Documentation/server-setup.md`](shared-memory/Documentation/server-setup.md);
+- the migrations and their checkers: `shared-memory/migrations/`;
+- the client contract: [`SKILL.md`](shared-memory/SKILL.md);
+- the rules that must always hold: `tests/`.
+
+The [CHANGELOG](CHANGELOG.md) and the release history record how the system got here.
 
 ## 25. Honest state
 
-- **External content stays the record the agent saved.** The gateway has no fetch path of its
-  own. Synthesis passes treat that content as data, the insight builder neutralises
-  protocol-shaped lines before a model sees them, the graph refuses labels and relationships
-  outside its known set, and the entity gate stops a record from minting vocabulary on its own.
-  Raw facts return verbatim from search, because Tier 1 is the record.
-- **Consolidation is reproducible and preserving.** Thematic folds are deterministic —
-  byte-identical on identical inputs — so structural faithfulness holds by construction.
-  A pre-v1.0.0 audit sampled the live database and verified that **insights** adhere to a machine-owned scaffold
-  (verbatim titles and PG IDs injected by code, limiting LLM synthesis to one-sentence distillates and a closing principle),
-  and that **thematic summaries** are concatenations of the records they were built from.
-  Titles and ids in an insight are inserted by the code; the model writes the one-sentence distillate and the closing principle.
-- **The entity vocabulary is gated at save.** A save naming an entity outside the registry is
-  refused with the exact protocol for minting it, and minting is the operator's act — a new
-  concept enters the graph only when someone says so, and a misspelling never becomes one.
-- **Authentication is bearer-token plus kernel-attested person identity.** Agents present a
-  token the gateway knows by digest. On the local socket the gateway also reads the
-  connecting person from the kernel (`SO_PEERCRED`) and stamps it server-side — never
-  claimed by the client — and can be told to require it for writes. Credential use is written
-  to `~/.shared-memory/logs/credential-audit.jsonl` as it happens. A full backup of both
-  stores runs daily at 03:30 local when `shared-memory-backup.timer` is enabled.
-- **Retrieval returns the record you asked for by its own text.** Asked for a record by a
-  verbatim fragment of itself, the live corpus returns it in the top ten 93% of the time from its
-  opening lines and 85% from its middle, at rank one a little over half the time; when it misses,
-  what wins is a neighbour on the same subject in the same project, not a stranger. Every result of
-  a project, domain or date filter satisfied the filter, no superseded record came back for its own
-  text, and every result carried a qualified reference — 1,200 results across 120 queries, all
-  through the reranked path, half a second each.
-
+- **External content stays as the agent saved it.** The gateway has no way to fetch content
+  itself. The synthesis passes treat content as data. Before a model sees it, the insight builder
+  disarms lines that look like protocol commands. The graph refuses labels and relationships
+  outside its known set, and the entity check stops a record from creating vocabulary by itself.
+  Search returns raw facts word for word, because Tier 1 is the record.
+- **Consolidation is reproducible and keeps the content.** Thematic folds are deterministic: the
+  same inputs give the same bytes, so the structure is faithful by design. An audit before v1.0.0
+  took a sample of the live database. It checked that **insights** follow a frame that the machine
+  owns (the code inserts the exact titles and Postgres IDs, so the model writes only one-sentence
+  summaries and a closing principle), and that **thematic summaries** join the records that they
+  were built from. In an insight, the code inserts the titles and IDs, and the model writes the
+  one-sentence summary and the closing principle.
+- **A save must pass the entity check.** A save that names an entity outside the registry is
+  refused, with the exact steps to create it. Only an operator can create an entity. A new concept enters
+  the graph only when a person says so, and a typing error never becomes a concept.
+- **Authentication uses a bearer token and a person identity that the kernel proves.** An agent
+  shows a token that the gateway knows by its digest. On the local socket, the gateway also reads
+  the connecting person from the kernel (`SO_PEERCRED`) and writes it itself; the client cannot
+  claim it. You can require it for writes. The gateway records each use of a credential in
+  `~/.shared-memory/logs/credential-audit.jsonl` as it happens. When you enable
+  `shared-memory-backup.timer`, a full backup of both databases runs each day at 03:30 local time.
+- **Search finds a record from its own text.** We asked for records with a piece of their own
+  text, on the live corpus. The record was in the first ten results 93% of the time from its first
+  lines and 85% from its middle, and at rank one a little over half of the time. When search
+  missed, the winner was a neighbour on the same subject in the same project, not a stranger.
+  Every result of a project, domain or date filter matched the filter, no superseded record came
+  back for its own text, and every result had a qualified reference. These were 1,200 results from
+  120 queries, all through the reranker, half a second each.
 
 ## 26. Direction
 
-Proof-of-possession authentication over the network.
-History lives in the [CHANGELOG](CHANGELOG.md), not here.
+Next: proof-of-possession authentication over the network. The history is in the
+[CHANGELOG](CHANGELOG.md), not here.
 
 ## 27. References
 
