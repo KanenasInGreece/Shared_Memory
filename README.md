@@ -873,7 +873,7 @@ You save a fact, you ground a decision in it, and when there is a result, a
 retrospective rates the decision. An idle cycle folds the section into a summary and, when the chain is strong enough,
 into an insight. A later decision can supersede the earlier one, and you can still follow the history of
 the old record. [`USAGE.md`](shared-memory/USAGE.md) gives the commands and fields. The
-[patterns](shared-memory/SKILL.md#patterns) show how to search, create and edit.
+examples in [`SKILL.md`](shared-memory/SKILL.md#find) show how to find and save records.
 
 ## 13. What to save
 
@@ -1406,8 +1406,8 @@ Put the `AGENT_TOKEN` of the agent in the skill `.env`, and then check it from a
 uv run --with httpx python ~/.claude/skills/shared-memory/scripts/memory_bridge.py doctor
 ```
 
-[`shared-memory/SKILL.md`](shared-memory/SKILL.md) holds the full contract for the client: every
-command, field and refusal, with the reason for each. Keep installed skills up to date with
+[`shared-memory/SKILL.md`](shared-memory/SKILL.md) holds what an agent follows: the commands, the
+refusal codes and worked examples. [`USAGE.md`](shared-memory/USAGE.md) describes each reply field. Keep installed skills up to date with
 `update_skill.sh`. It gets new copies and never overwrites your `.env`: it adds new keys and keeps
 the ones that you have.
 
