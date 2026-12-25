@@ -5,7 +5,8 @@ this module's _secrets, read only through get_secret(), and must never reach os.
 or a child env: that would put them in /proc/<pid>/environ.
 
 Precedence, highest first; nothing below a tier is consulted once it resolves:
-  1. Operator os.environ export. A secret found there is advised once, by key name only.
+  1. Operator os.environ export. A secret found there is advised once, by key name only;
+     it is honoured, not refused.
   2. $CREDENTIALS_DIRECTORY/<key, lowercased> (systemd LoadCredential=).
   3. <KEY>_FILE (Docker convention).
   4. Plaintext value in shared-memory/.env.
@@ -58,12 +59,16 @@ _unexported_names: set[str] = set()
 # A bad LLM_BACKENDS_JSON must not raise at import. This flag makes the same failure loud at the entrypoint, and a later good value clears it.
 _llm_backends_json_parse_failed: bool = False
 
-# Never hand this dict, or os.environ, wholesale to a subprocess.
+# In-process only. Never written to os.environ and never handed to a subprocess env dict wholesale: see hive_mind_proxy._daemon_env(), which filters by is_secret_key().
 _secrets: dict[str, str] = {}
 
-# Once-per-process de-duplication for warnings.
+# Names already advised-on. Cleared only by a test harness that owns the module's lifetime.
 _advised_exec_env_names: set[str] = set()
+
+# De-duplication set for non-secret _FILE pointer warnings.
 _advised_ignored_file_pointer_names: set[str] = set()
+
+# A health probe and a save both build the header. One line per variable for the process.
 _warned_non_ascii_encoder_names: set[str] = set()
 
 
@@ -170,7 +175,8 @@ def is_secret_key(name: str) -> bool:
     """True if name must never be exported to os.environ or forwarded into a child env.
 
     KNOWN_CONFIG_NAMES must win over the suffixes. Normalise here as on the storage
-    side; normalising only one side inverts classification.
+    side; normalising only one side inverts classification. AGENT_TOKENS needs the
+    exact entry because the plural misses the _TOKEN suffix.
     """
     key_norm = _normalize_key(name)
     if key_norm in KNOWN_CONFIG_NAMES:
@@ -185,7 +191,8 @@ def _token_env_names(raw_json: str) -> set[str]:
     hive_mind_proxy._load_llm_backends() does the real validation.
 
     Must not raise. Invalid JSON or a non-list sets _llm_backends_json_parse_failed;
-    empty or a clean parse clears it.
+    empty or a clean parse clears it, so a corrected value un-wedges
+    require_llm_backends_json_parses().
     """
     global _llm_backends_json_parse_failed
     names: set[str] = set()
@@ -210,7 +217,9 @@ def _token_env_names(raw_json: str) -> set[str]:
 
 
 def llm_backends_json_parse_failed() -> bool:
-    """True if the last parse of a non-empty LLM_BACKENDS_JSON failed."""
+    """True if the last parse of a non-empty LLM_BACKENDS_JSON failed.
+    Consulted by require_llm_backends_json_parses(), never by classification logic.
+    """
     return _llm_backends_json_parse_failed
 
 
@@ -343,7 +352,10 @@ _UNPARSED = object()
 
 
 def read_env_file(env_path: "Path | None") -> "dict[str, str]":
-    """Pairs from one env file, last line wins. Does not write os.environ or the secret store."""
+    """Pairs from one env file, last line wins. Does not write os.environ or the secret store.
+
+    `export` and quotes must be stripped as load_split_env strips them.
+    """
     if env_path is None or not env_path.is_file():
         return {}
     return {key: _strip_balanced_quotes(value.strip())
@@ -415,7 +427,9 @@ def path_for_secure_env_file(override: "str | None") -> "Path | None":
 
 
 def read_selected_env_file() -> "dict[str, str]":
-    """For callers outside the gateway, where a file-only declaration is not in os.environ."""
+    """For callers outside the gateway, where a file-only declaration is not in os.environ.
+    Does not write os.environ or the secret store.
+    """
     return read_env_file(_select_env_file())
 
 
@@ -428,7 +442,9 @@ def token_env_is_variable_name(value: str) -> bool:
 
 
 def _registry_text_from_picture(env: dict) -> str:
-    """AGENT_TOKENS as this picture holds it, following its _FILE pointer. Must not consult the operator shell."""
+    """AGENT_TOKENS as this picture holds it, following its _FILE pointer. Must not consult
+    the operator shell, and the registry text must not leave this check.
+    """
     pointer = env.get("AGENT_TOKENS_FILE")
     if pointer and str(pointer).strip():
         loaded = _read_secret_file(Path(str(pointer).strip()), source="AGENT_TOKENS_FILE")
@@ -538,18 +554,22 @@ def _first_control_character(value: str) -> "tuple[int, str] | None":
 
 def _read_secret_file(path: Path, *, source: str) -> "str | None":
     """Read one secret value from path. Never raises: a failure warns and returns None,
-    so the caller falls through to the next tier.
+    so the caller falls through to the next tier; a mount that came and went must not
+    crash a daemon's startup.
 
     Keep the order: O_NONBLOCK so a FIFO cannot hang the open; fstat the open fd, never
-    re-stat the path; S_ISREG before any read; size check, with a backstop for a lying
-    st_size. An over-cap file is unset, never truncated.
+    re-stat the path, so check and read hit the same object; S_ISREG before any read, or
+    a pointer to a FIFO or /dev/zero hangs the gateway with no log line; size check, with
+    a backstop for a lying st_size. An over-cap file is unset, never truncated.
 
-    Deliberately no O_NOFOLLOW: Kubernetes mounts Secrets as symlinks. Loose
-    permissions warn only: Docker mounts commonly use 0444.
+    Deliberately no O_NOFOLLOW: Kubernetes mounts Secrets as symlinks, and real
+    substitution defence needs an owner/parent-directory check too. Loose permissions
+    warn only: Docker mounts commonly use 0444.
 
     Strip only trailing CR/LF, never .strip() or .rstrip(): spaces can be part of the
-    secret. Any other control character is refused. A warning never holds the value or
-    its length.
+    secret. Any other control character, a trailing tab included, is refused here, or
+    aiohttp rejects every request with nothing naming the key file. A warning never
+    holds the value or its length.
     """
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
@@ -589,7 +609,7 @@ def _read_secret_file(path: Path, *, source: str) -> "str | None":
     finally:
         os.close(fd)
 
-    # st_size can lie (pseudo-files).
+    # Backstop in case st_size does not reflect content (e.g. pseudo-files).
     if len(raw_bytes) > _SECRET_FILE_MAX_BYTES:
         print(f"[secure_env] WARNING: {source} ({path}) exceeds "
               f"{_SECRET_FILE_MAX_BYTES} bytes (SECURE_ENV_SECRET_FILE_MAX_BYTES) "
@@ -719,7 +739,10 @@ def encoder_key_refused(kind: str, http_status: int) -> bool:
 
 
 def encoder_plaintext_warnings(urls: dict) -> list[str]:
-    """URLs whose configured key is withheld because ENCODER_PLAINTEXT_OK is false."""
+    """URLs whose configured key is withheld because ENCODER_PLAINTEXT_OK is false.
+
+    Never include the key value. A missing file is the loader's message, not this list.
+    """
     if encoder_plaintext_ok():
         return []
     lines = []
@@ -738,7 +761,9 @@ _VALID_KEY_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 
 def _credentials_directory_secret(key: str) -> "str | None":
-    """Tier 2, systemd LoadCredential=. A credential named in another case is a silent miss."""
+    """Tier 2, systemd LoadCredential=. This module only reads $CREDENTIALS_DIRECTORY,
+    never sets it. A credential named in another case is a silent miss.
+    """
     if not _VALID_KEY_NAME.match(key):
         # The candidate is not a variable name. Printing it would publish a key parked in token_env.
         print("[secure_env] WARNING: candidate key '<not a variable name>' fails the "
@@ -756,7 +781,9 @@ def _credentials_directory_secret(key: str) -> "str | None":
 
 
 def _file_indirection_secret(key: str, file_values: dict) -> "str | None":
-    """Tier 3, <KEY>_FILE. The path comes from os.environ, then the .env file."""
+    """Tier 3, <KEY>_FILE. The path comes from os.environ, then the .env file. Only the
+    secret is withheld from os.environ, never the path, which is not sensitive.
+    """
     if not _VALID_KEY_NAME.match(key):
         # Same omission as the credentials-directory gate: the text is not a name.
         print("[secure_env] WARNING: candidate key '<not a variable name>' fails the "
@@ -790,8 +817,11 @@ def _warn_secrets_in_exec_environment(candidate_keys: set) -> None:
 def _derive_file_pointer_candidates(file_values: dict) -> set[str]:
     """K for each <K>_FILE in os.environ or the .env that is_secret_key(K) accepts.
 
-    The ignored-pointer warning is only for names from the .env file: an ambient
-    SSL_CERT_FILE is not this framework's business.
+    Without this, a pointer for an unlisted key resolves to nothing with no warning.
+    os.environ stays in the scan because an operator's own `export PG_PASSWORD_FILE=...`
+    must still work. The ignored-pointer warning is only for names from the .env file:
+    an ambient SSL_CERT_FILE is not this framework's business. Names are case-folded
+    first so `agent_tokens_file=` is not silently ignored.
     """
     candidates: set[str] = set()
     file_keys_canonical = set(file_values)   # already canonical
@@ -835,8 +865,8 @@ def _select_env_file() -> "Path | None":
     """Which .env this process loads: the one decision point.
 
     A set-but-missing SECURE_ENV_FILE loads NOTHING, never a file the operator did not
-    name. The empty string loads no file (tests/conftest.py relies on it). Unset:
-    shared-memory/.env, then the repo root.
+    name. The empty string loads no file (tests/conftest.py relies on it, because
+    setdefault re-adds what delenv removed). Unset: shared-memory/.env, then the repo root.
     """
     override = os.environ.get("SECURE_ENV_FILE")
     if override is not None:
@@ -858,8 +888,9 @@ def _select_env_file() -> "Path | None":
 def load_split_env() -> None:
     """Split the framework .env between os.environ (config) and _secrets.
 
-    Parsed by hand: an env loader must not depend on a library that might be missing.
-    Idempotent and additive. Keys collapse to canonical form once, or a variant spelling
+    Parsed by hand, never with dotenv: an env loader must not depend on a library that
+    might be missing. Idempotent and additive; it never clears what an earlier call or an
+    operator's export established. Keys collapse to canonical form once, or a variant spelling
     of LLM_BACKENDS_JSON bypasses its malformed-JSON refusal.
     """
     env_path = _select_env_file()
@@ -883,7 +914,7 @@ def load_split_env() -> None:
     for key, val in raw_pairs:
         file_values[_normalize_key(key)] = val
 
-    # An exported value wins over the file, same as get_secret().
+    # An exported value wins over the file, same as get_secret(). Still computed when there is no .env.
     llm_json = os.environ.get("LLM_BACKENDS_JSON") or file_values.get("LLM_BACKENDS_JSON", "")
     _dynamic_secret_names.update(_token_env_names(llm_json))
 
@@ -900,7 +931,7 @@ def load_split_env() -> None:
         | _derive_file_pointer_candidates(file_values)
         | _derive_credentials_directory_candidates()
     )
-    # Store the canonical spelling: a lowercase agent_tokens= line otherwise misses get_secret("AGENT_TOKENS") and auth turns off.
+    # Store and look up the canonical spelling. A lowercase agent_tokens= line otherwise misses get_secret("AGENT_TOKENS") and auth turns off. The first tier that resolves still wins.
     for key in candidate_secret_keys:
         canonical = _normalize_key(key)
         value = _credentials_directory_secret(canonical)
@@ -918,21 +949,28 @@ def get_secret(name: str, default: "str | None" = None) -> "str | None":
     """The one way a framework process reads a secret.
 
     Both os.environ lookups must run before either _secrets lookup: the operator's own
-    export beats the file store.
+    export beats the file store. The canonical steps catch a lowercase export or line.
     """
-    value = _lookup_environ(name)
-    if value is not None:
-        return value
+    # Not _lookup_environ: the env coverage test follows only one level of helpers.
+    if name in os.environ:
+        return os.environ[name]
+    canonical = _normalize_key(name)
+    for env_key, env_val in os.environ.items():
+        if _normalize_key(env_key) == canonical:
+            return env_val
     if name in _secrets:
         return _secrets[name]
-    return _secrets.get(_normalize_key(name), default)
+    if canonical in _secrets:
+        return _secrets[canonical]
+    return default
 
 
 def read_daemon_token_from_fd(env_var: str = "AGENT_TOKEN_FD") -> "str | None":
     """Read this daemon's AGENT_TOKEN from the pipe fd inherited at spawn.
 
     Only the fd number travels in env_var, so the value is in no environ, argv or file.
-    Never raises: on None a daemon started directly falls back to get_secret.
+    Never raises: on None a daemon started directly falls back to get_secret instead of
+    a silent 401.
     """
     raw_fd = os.environ.get(env_var, "").strip()
     if not raw_fd:
@@ -956,7 +994,8 @@ def read_daemon_token_from_fd(env_var: str = "AGENT_TOKEN_FD") -> "str | None":
 
 def require_db_credentials(*, pg_password: str, pg_conn: str, neo4j_password: str,
                             daemon_name: str) -> None:
-    """Call from a daemon's '__main__' guard only, never at import.
+    """Call from a daemon's '__main__' guard only, never at import, so test collection
+    is not interrupted.
 
     pg_conn must be the raw PG_CONN: a default DSN looks non-empty even with an empty
     password.
@@ -978,5 +1017,7 @@ def require_db_credentials(*, pg_password: str, pg_conn: str, neo4j_password: st
 
 def pg_dsn(password: str, *, user: str = "postgres", host: str = "localhost",
            port: str | int = 5432, dbname: str = "agent_data") -> str:
-    """The default Postgres URL. Not quote_plus: both drivers percent-decode, so a space would become `+`."""
+    """The default Postgres URL. Not quote_plus: both drivers percent-decode, so a space would become `+`.
+    A supplied PG_CONN is used verbatim, not passed through here.
+    """
     return f"postgresql://{user}:{urllib.parse.quote(password, safe='')}@{host}:{port}/{dbname}"

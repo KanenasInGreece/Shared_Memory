@@ -321,8 +321,9 @@ def _picture_llm_json(picture: dict) -> str:
 def _remember_picture_secrets(*pictures: dict) -> None:
     """Marks token_env names secret, and *_FILE stems unexportable, before a picture is copied.
 
-    systemctl and busctl inherit os.environ. A stem is classified only as the gateway
-    classifies it, so SSL_CERT_FILE does not make SSL_CERT a secret.
+    The copy runs before load_split_env, and systemctl and busctl inherit os.environ. A
+    stem is classified only as the gateway classifies it, so SSL_CERT_FILE does not make
+    SSL_CERT a secret. A known config name stays exportable, or it reports its default.
     """
     flag = secure_env._llm_backends_json_parse_failed
     token_envs: set[str] = set()
@@ -344,7 +345,7 @@ def _remember_picture_secrets(*pictures: dict) -> None:
         secure_env._llm_backends_json_parse_failed = flag
     secure_env._dynamic_secret_names.update(token_envs)
     secure_env._dynamic_secret_names.update(filter(secure_env.is_secret_key, stems))
-    secure_env._unexported_names.update(stems)
+    secure_env._unexported_names.update(stems - secure_env.KNOWN_CONFIG_NAMES)
 
 
 def _never_copied(key: str) -> bool:

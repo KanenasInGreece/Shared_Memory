@@ -1470,10 +1470,11 @@ def test_unsuffixed_token_env_is_not_in_the_child_environment(tmp_path):
 
 @pytest.mark.parametrize("mode", [["--phase-a-only"], []])
 def test_no_unit_file_token_env_is_not_in_the_child_environment(tmp_path, mode):
-    """The shell's JSON wins, and the file's token_env (no secret suffix) still stays out of systemctl."""
+    """The shell's JSON wins; the file's token_env and *_FILE stem still stay out of systemctl."""
     env_file = tmp_path / "gateway.env"
     env_file.write_text(
-        f"LLM_BACKENDS_JSON={_ACME_JSON}\nACME_HANDLE={_ACME_MARKER}\nSM_PROBE_AFTER_LOAD=yes\n")
+        f"LLM_BACKENDS_JSON={_ACME_JSON}\nACME_HANDLE={_ACME_MARKER}\nSM_PROBE_AFTER_LOAD=yes\n"
+        f"WIDGET_FILE=/tmp/widget-not-read\nWIDGET={_WIDGET_MARKER}\n")
     bindir, log_path = _logging_child_stub(tmp_path / "stub", _NOT_FOUND_SHOW)
     proc = _run(mode, env_overrides={
         "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
@@ -1481,7 +1482,8 @@ def test_no_unit_file_token_env_is_not_in_the_child_environment(tmp_path, mode):
         "SM_CHILD_SHOW": str(tmp_path / "stub" / "show.txt"),
         "SECURE_ENV_FILE": str(env_file),
         "LLM_BACKENDS_JSON": _GOOD_BACKEND,
-    }, tmp_path=tmp_path, env_unset=("ACME_HANDLE", "AGENT_TOKENS", "SM_PROBE_AFTER_LOAD"))
+    }, tmp_path=tmp_path, env_unset=(
+        "ACME_HANDLE", "AGENT_TOKENS", "SM_PROBE_AFTER_LOAD", "WIDGET", "WIDGET_FILE"))
     text = proc.stdout + proc.stderr
     assert proc.returncode == 0, text
     logged = log_path.read_text(encoding="utf-8")
@@ -1490,6 +1492,8 @@ def test_no_unit_file_token_env_is_not_in_the_child_environment(tmp_path, mode):
     assert "SM_PROBE_AFTER_LOAD=yes" in logged
     assert _ACME_MARKER not in logged
     assert _ACME_MARKER not in text
+    assert _WIDGET_MARKER not in logged
+    assert _WIDGET_MARKER not in text
 
 
 def mode_label(mode):
