@@ -208,7 +208,7 @@ def _verdict(key: str, gateway: "tuple[dict | None, str | None] | None" = None) 
 
 def _secret_names() -> "list[str]":
     """Secret names Phase A knows without a daemon import: the fixed list plus the
-    token_env names and *_FILE stems found in env pictures and the .env."""
+    secret names found in env pictures and the .env."""
     return sorted(secure_env.KNOWN_SECRET_NAMES | secure_env._dynamic_secret_names)
 
 
@@ -319,18 +319,19 @@ def _picture_llm_json(picture: dict) -> str:
 
 
 def _remember_picture_secrets(*pictures: dict) -> None:
-    """Marks token_env names and *_FILE stems secret before a picture is copied.
+    """Marks token_env names secret, and *_FILE stems unexportable, before a picture is copied.
 
-    The copy runs before load_split_env, so an unmarked secret would be copied into
-    os.environ, which systemctl and busctl inherit.
+    systemctl and busctl inherit os.environ. A stem is classified only as the gateway
+    classifies it, so SSL_CERT_FILE does not make SSL_CERT a secret.
     """
     flag = secure_env._llm_backends_json_parse_failed
-    found: set[str] = set()
+    token_envs: set[str] = set()
+    stems: set[str] = set()
     try:
         for picture in pictures:
             raw = _picture_llm_json(picture)
             if raw:
-                found.update(secure_env._token_env_names(raw))
+                token_envs.update(secure_env._token_env_names(raw))
             for key in picture:
                 norm = secure_env._normalize_key(str(key))
                 # SECURE_ENV_FILE selects the env file; it does not point at a secret.
@@ -338,11 +339,17 @@ def _remember_picture_secrets(*pictures: dict) -> None:
                     continue
                 stem = norm[: -len("_FILE")]
                 if stem:
-                    found.add(stem)
+                    stems.add(stem)
     finally:
         secure_env._llm_backends_json_parse_failed = flag
-    if found:
-        secure_env._dynamic_secret_names.update(found)
+    secure_env._dynamic_secret_names.update(token_envs)
+    secure_env._dynamic_secret_names.update(filter(secure_env.is_secret_key, stems))
+    secure_env._unexported_names.update(stems)
+
+
+def _never_copied(key: str) -> bool:
+    return (key in ("PATH", "HOME") or secure_env.is_secret_key(key)
+            or secure_env._normalize_key(key) in secure_env._unexported_names)
 
 
 def _env_file_pairs(override: "str | None") -> dict:
@@ -440,14 +447,14 @@ _PICTURE_ABSENT = object()
 
 
 def _push_picture(picture: dict, hide_absent: "tuple[str, ...]" = ()) -> dict:
-    """Copies non-secret picture keys into os.environ for a gateway import.
+    """Copies exportable picture keys into os.environ for a gateway import.
 
     hide_absent names shell keys a loaded unit did not set; they are removed until
     _pop_picture restores them.
     """
     saved = {}
     for key, value in picture.items():
-        if key in ("PATH", "HOME") or secure_env.is_secret_key(key):
+        if _never_copied(key):
             continue
         text = "" if value is None else str(value)
         current = os.environ.get(key, _PICTURE_ABSENT)
@@ -456,7 +463,7 @@ def _push_picture(picture: dict, hide_absent: "tuple[str, ...]" = ()) -> dict:
         saved[key] = current
         os.environ[key] = text
     for key in hide_absent:
-        if key in picture or key in ("PATH", "HOME") or secure_env.is_secret_key(key):
+        if key in picture or _never_copied(key):
             continue
         current = os.environ.get(key, _PICTURE_ABSENT)
         if current is _PICTURE_ABSENT:

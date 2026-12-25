@@ -1496,6 +1496,30 @@ def mode_label(mode):
     return "phase-a" if mode else "full"
 
 
+@pytest.mark.parametrize("unit_show", [_NOT_FOUND_SHOW, _LOADED_SHOW], ids=["no-unit", "loaded-unit"])
+def test_only_a_secret_file_stem_is_reported_as_a_credential(tmp_path, unit_show):
+    """SSL_CERT_FILE is not a secret pointer; EMBEDDER_API_KEY_FILE is, and stays listed."""
+    cert = tmp_path / "cert.pem"
+    cert.write_text("-----BEGIN CERTIFICATE-----\nMARKER_CERT\n-----END CERTIFICATE-----\n")
+    key_file = tmp_path / "embedder.key"
+    key_file.write_text("sk-file-stem-marker\n")
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text(f"EMBEDDER_API_KEY_FILE={key_file}\n")
+    proc = _run(["--phase-a-only"], env_overrides={
+        "PATH": _unit_path(tmp_path, unit_show),
+        "SECURE_ENV_FILE": str(env_file),
+        "SSL_CERT_FILE": str(cert),
+    }, tmp_path=tmp_path, env_unset=("SSL_CERT", "EMBEDDER_API_KEY", "EMBEDDER_API_KEY_FILE", "AGENT_TOKENS"))
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    listed = {line.split()[0]: line.split()[-1] for line in proc.stdout.splitlines() if "has_credential=" in line}
+    assert listed.get("EMBEDDER_API_KEY") == "has_credential=True", text
+    assert "SSL_CERT" not in listed, text
+    assert "control character" not in text
+    assert "MARKER_CERT" not in text
+    assert "sk-file-stem-marker" not in text
+
+
 def test_non_utf8_unit_environment_file_does_not_exit_0(tmp_path):
     """A unit EnvironmentFile that is not UTF-8 is named and is not a clean check."""
     marker = "MARKER_NOTUTF8_UNIT"

@@ -164,11 +164,11 @@ if [[ -f "$ENV_FILE" ]]; then
         rerank_sub="${rerank_sub:-gpustack/bge-reranker-v2-m3-GGUF/bge-reranker-v2-m3-Q8_0.gguf}"
         gguf_missing=0
         if [[ "$need_embed" == "1" && ! -f "$models_dir/$embed_sub" ]]; then
-            bad "embedder GGUF missing under LLM_MODELS_DIR ($models_dir/$embed_sub) — download commands are in shared-memory/.env.example (or set EMBEDDER_*_REPLICAS=0 and point EMBEDDER_URL elsewhere)"
+            bad "embedder GGUF missing under LLM_MODELS_DIR ($models_dir/$embed_sub) — put the file there (or set EMBEDDER_*_REPLICAS=0 and point EMBEDDER_URL elsewhere)"
             gguf_missing=1
         fi
         if [[ "$need_rerank" == "1" && ! -f "$models_dir/$rerank_sub" ]]; then
-            bad "reranker GGUF missing under LLM_MODELS_DIR ($models_dir/$rerank_sub) — download commands are in shared-memory/.env.example (or set RERANKER_*_REPLICAS=0 and point RERANKER_URL elsewhere)"
+            bad "reranker GGUF missing under LLM_MODELS_DIR ($models_dir/$rerank_sub) — put the file there (or set RERANKER_*_REPLICAS=0 and point RERANKER_URL elsewhere)"
             gguf_missing=1
         fi
         if [[ "$gguf_missing" == "0" ]]; then

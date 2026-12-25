@@ -472,7 +472,8 @@ def test_control_character_refuses_the_secret_and_names_the_file(
     # bytes — the two diverge on any multi-byte UTF-8 — so it must be
     # labelled as a character offset, not left to read as a file position.
     assert f"character offset {expect_offset}" in err
-    assert "printf '%s'" in err               # ...and the recipe
+    assert "keep the key on one line with no control characters" in err
+    assert "printf" not in err                # no command that would overwrite the file
     # No secret content, ever — not the whole value, not any fragment of it.
     assert "sk-test" not in err
     assert "sk-" not in err
