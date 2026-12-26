@@ -220,19 +220,12 @@ _BOM = "\ufeff"
 def _write_bypass_fixture(path):
     path.write_text(
         "PROBE_FIRST_LINE=neutral\n"
+        # A lowercase line, never to be exported. It comes BEFORE the BOM token,
+        # so the later line is the one diverted.
+        "agent_token=tok_lower_variant\n"
         f"{_BOM}AGENT_TOKEN=tok_bom_prefixed\n"
         "pg_conn=postgresql://leaked_lowercase\n"
         f"{_BOM}PG_CONN=postgresql://leaked_bom\n"
-        # H-1 (2026-09-01 follow-up, blocking regression in 5d40292): a
-        # lowercase agent_token= line. This one is deliberately placed
-        # AFTER the BOM-prefixed AGENT_TOKEN above, so first-definition-
-        # wins means it does NOT itself become _AGENT_TOKEN_FROM_FILE here
-        # — this fixture only proves it is never exported under any
-        # casing. Diversion-when-first is pinned separately below in a
-        # dedicated minimal fixture (this shared one already carries a
-        # higher-precedence token line, so it cannot deterministically
-        # prove that half here).
-        "agent_token=tok_lower_variant\n"
         "probe_lower=benign_val\n"
     )
 
@@ -249,9 +242,8 @@ def test_manual_parser_filters_lowercase_and_bom_prefixed_secrets(tmp_path, monk
     `pg_conn` pin below die (recorded in HANDOFF).
 
     H-1 follow-up: also pins the lowercase `agent_token=` line is never
-    exported under either casing — this fixture's own precedence rules
-    mean it is NOT the one diverted (see _write_bypass_fixture's comment);
-    diversion-when-first is a separate, dedicated test below."""
+    exported under either casing. A later token line replaces it (see
+    _write_bypass_fixture), so its diversion is a separate test below."""
     for key in _BYPASS_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
     env_file = tmp_path / "bypass.env"
@@ -285,14 +277,11 @@ def test_manual_parser_filters_lowercase_and_bom_prefixed_secrets(tmp_path, monk
             os.environ.pop(key, None)
 
 
-# ── H-1 (2026-09-01 follow-up, blocking): diversion-when-first, minimal ────
-# fixtures. The shared bypass fixture above already carries a HIGHER-
-# precedence token (the BOM-prefixed AGENT_TOKEN, first in the file), so it
-# cannot deterministically prove a lowercase agent_token= line diverts —
-# first-definition-wins means the earlier line always claims
-# _AGENT_TOKEN_FROM_FILE first. The diversion tests use a fixture with ONLY a
-# lowercase token line (plus one benign key) so the diversion assertion is
-# unambiguous.
+# ── H-1 (2026-09-01 follow-up, blocking): lowercase diversion, minimal ────
+# fixtures. The shared bypass fixture above carries a LATER token line, which
+# replaces the lowercase one, so it cannot prove that a lowercase agent_token=
+# line diverts. These fixtures hold ONLY a lowercase token line (plus one benign
+# key) so the diversion assertion is unambiguous.
 
 _LOWERCASE_TOKEN_ONLY_KEYS = ("agent_token", "AGENT_TOKEN", "probe_lower")
 

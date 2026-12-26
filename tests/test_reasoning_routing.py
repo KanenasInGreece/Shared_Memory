@@ -232,7 +232,6 @@ def test_busy_local_does_not_move_to_paid(monkeypatch):
     ])
     monkeypatch.setenv("ROUTE_KEY_B", "sk-route-b")
     g = importlib.reload(g)
-    g.LLM_MAX_INFLIGHT_POLL_S = 0.01
     g._llm_inflight[LOCAL] = 1
     proxy = g.AsyncHiveMindProxy()
     session = _Session([_stop()])
@@ -241,7 +240,7 @@ def test_busy_local_does_not_move_to_paid(monkeypatch):
 
     async def _free():
         await asyncio.sleep(0.03)
-        g._llm_inflight[LOCAL] = 0
+        g._release_llm_slot(LOCAL, 0.0, False, record=False)
 
     async def _run():
         task = asyncio.create_task(_free())
@@ -756,7 +755,6 @@ def test_paid_then_down_is_connection_lost(monkeypatch):
 
 def test_paid_then_busy_backend_waits(monkeypatch):
     """A paid cut-off followed by a busy backend waits. It is not connection_lost."""
-    monkeypatch.setenv("LLM_MAX_INFLIGHT_POLL_S", "0.01")
     g = _fresh(monkeypatch, [
         _backend(LOCAL, model="first", n_ctx=8000, max_output=128),
         _backend(MID, model="second", n_ctx=32768, max_output=4096, max_inflight=1),
@@ -772,7 +770,7 @@ def test_paid_then_busy_backend_waits(monkeypatch):
 
     async def _free():
         await asyncio.sleep(0.03)
-        g._llm_inflight[MID] = 0
+        g._release_llm_slot(MID, 0.0, False, record=False)
 
     async def _run():
         task = asyncio.create_task(_free())

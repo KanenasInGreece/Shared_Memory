@@ -10,7 +10,7 @@
 #
 # Read AGENT_TOKEN from a minted agent's skill .env. Never `. file` (that executes it) and never cat or grep it (fact:1499):
 #   AGENT_ENV=${AGENT_ENV:-$HOME/.claude/skills/shared-memory/.env}
-#   AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' "$AGENT_ENV" | head -1); export AGENT_TOKEN
+#   AGENT_TOKEN=$(python3 shared-memory/scripts/read_env_key.py "$AGENT_ENV" AGENT_TOKEN); export AGENT_TOKEN
 #   bash shared-memory/scripts/postflight.sh
 
 set -uo pipefail   # not -e: we run every assertion and summarise, never abort early
@@ -315,11 +315,11 @@ print(",".join(k for k in ("nrem_daemon_process", "backend_capability", "depende
             fi
         else
             # One message, then one skip line each. In re-baseline mode A4 makes no gateway call, so a missing token must not pre-fail it (decision:1435). A8 needs a token in both modes.
-            # Point at the sed read in postflight.md. An export line would put the bearer on the command line and in shell history.
+            # Point at the read_env_key.py read in postflight.md. An export line would put the bearer on the command line and in shell history.
             if [[ "$POSTFLIGHT_MODE" == "re-baseline" ]]; then
-                bad A1 "auth is configured but AGENT_TOKEN is not set — read it from a minted agent's skill .env per postflight.md's Quick Start (AGENT_ENV + sed, never a pasted export) and re-run. A5, A6 and A8 are skipped for this same missing token (A4 needs no token in re-baseline mode)."
+                bad A1 "auth is configured but AGENT_TOKEN is not set — read it from a minted agent's skill .env per postflight.md's Quick Start (AGENT_ENV + read_env_key.py, never a pasted export) and re-run. A5, A6 and A8 are skipped for this same missing token (A4 needs no token in re-baseline mode)."
             else
-                bad A1 "auth is configured but AGENT_TOKEN is not set — read it from a minted agent's skill .env per postflight.md's Quick Start (AGENT_ENV + sed, never a pasted export) and re-run. A4, A5, A6 and A8 are skipped for this same missing token."
+                bad A1 "auth is configured but AGENT_TOKEN is not set — read it from a minted agent's skill .env per postflight.md's Quick Start (AGENT_ENV + read_env_key.py, never a pasted export) and re-run. A4, A5, A6 and A8 are skipped for this same missing token."
                 afail[A4]=1
             fi
             token_missing=1

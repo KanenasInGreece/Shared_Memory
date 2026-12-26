@@ -230,7 +230,8 @@ def test_backend_whose_keyfile_holds_a_control_character_is_excluded(
     err = capsys.readouterr().err
     assert str(keyfile) in err
     assert "\\x0d" in err
-    assert "printf '%s'" in err
+    assert "keep the key on one line with no control characters" in err
+    assert "printf" not in err
     # No secret content anywhere, in either surface.
     assert "sk-test" not in err
     assert not any("sk-test" in r.getMessage() for r in caplog.records)

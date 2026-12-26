@@ -1,25 +1,17 @@
 """Shared split-env loader for the framework's three long-running processes.
 
-Separates configuration from secrets:
-  - config keys -> os.environ via setdefault (operator exports win).
-  - secret keys -> held only in this module's in-process dict (_secrets), read only via
-    get_secret(). Never exported to os.environ, so a secret cannot appear in
-    /proc/<pid>/environ or reach a child through a wholesale os.environ.copy().
+Config keys go to os.environ (setdefault, so operator exports win). Secret keys stay in
+this module's _secrets, read only through get_secret(), and must never reach os.environ
+or a child env: that would put them in /proc/<pid>/environ.
 
-Classification uses both an explicit name list and suffix patterns so unlisted
-secret keys are caught automatically.
-
-Precedence (highest first):
-  1. Operator os.environ export (always wins in get_secret).
+Precedence, highest first; nothing below a tier is consulted once it resolves:
+  1. Operator os.environ export. A secret found there is advised once, by key name only;
+     it is honoured, not refused.
   2. $CREDENTIALS_DIRECTORY/<key, lowercased> (systemd LoadCredential=).
-  3. <KEY>_FILE (Docker convention; secret read from file path).
-  4. shared-memory/.env plaintext value (fallback).
+  3. <KEY>_FILE (Docker convention).
+  4. Plaintext value in shared-memory/.env.
 
-This is the entire precedence: nothing below a tier is consulted once it resolves. Tiers
-2-4 land in _secrets and must never reach os.environ or a child env. A known secret
-already in the exec environment logs one advisory naming the key only, never the value;
-it is honoured, not refused. The daemon's own AGENT_TOKEN crosses only through an
-inherited pipe fd (read_daemon_token_from_fd).
+The daemon's own AGENT_TOKEN crosses only through an inherited pipe fd (read_daemon_token_from_fd).
 """
 import ipaddress
 import json
@@ -32,6 +24,7 @@ import stat
 import sys
 import urllib.parse
 from pathlib import Path
+from typing import Iterator
 
 # PG_CONN embeds the Postgres password, so treating it as config would export it. AGENT_TOKEN is already secret by suffix; it is listed so the advisory can see a key that is never written to shared-memory/.env.
 KNOWN_SECRET_NAMES = {
@@ -60,17 +53,16 @@ _SECRET_SUFFIXES = (
 # Names from token_env that match no suffix. Once seen they stay secret for the process; a reload must not forget a credential name.
 _dynamic_secret_names: set[str] = set()
 
+# check_config's own: names load_split_env must not export, without classifying them as secrets.
+_unexported_names: set[str] = set()
+
 # A bad LLM_BACKENDS_JSON must not raise at import. This flag makes the same failure loud at the entrypoint, and a later good value clears it.
 _llm_backends_json_parse_failed: bool = False
 
-# In-process only. Populated by load_split_env(); read by get_secret(). Never
-# written to os.environ and never handed to a subprocess env dict wholesale —
-# see hive_mind_proxy._daemon_env(), which filters by is_secret_key() instead
-# of passing this dict (or os.environ) through.
+# In-process only. Never written to os.environ and never handed to a subprocess env dict wholesale: see hive_mind_proxy._daemon_env(), which filters by is_secret_key().
 _secrets: dict[str, str] = {}
 
-# Names already advised-on in this process, de-duplicating across repeated calls.
-# Cleared only by a test harness that owns the module's lifetime.
+# Names already advised-on. Cleared only by a test harness that owns the module's lifetime.
 _advised_exec_env_names: set[str] = set()
 
 # De-duplication set for non-secret _FILE pointer warnings.
@@ -81,11 +73,10 @@ _warned_non_ascii_encoder_names: set[str] = set()
 
 
 def _normalize_key(name: str) -> str:
-    """The one key normaliser every classification and lookup site must use: strip BOM
-    (U+FEFF) and whitespace from both ends, then upper-case.
+    """The one key normaliser every classification and lookup site must use.
 
-    A loop, because a fixed single-order strip handles only one of "BOM then space" and
-    "space then BOM", classifying one key as secret on one side and config on the other.
+    Loops because BOM and whitespace can appear in either order; a single-order strip
+    would class one key as secret on one side and config on the other.
     """
     s = name
     while s and (s[0].isspace() or s[0] == "﻿"):
@@ -99,12 +90,10 @@ _EXPORT_PREFIX_RE = re.compile(r"^export\s+", re.IGNORECASE)
 
 
 def _strip_export_prefix(key: str) -> str:
-    """Strip an optional leading shell `export ` keyword, case-insensitively, at parse
-    time.
+    """Strip a leading shell `export ` keyword at parse time.
 
-    The literal key "export AGENT_TOKENS" matches no secret name or suffix, so a
-    shell-sourceable .env would otherwise send its registry into os.environ. BOM and
-    whitespace are stripped before and after the keyword.
+    "export AGENT_TOKENS" matches no secret name or suffix, so a shell-sourceable .env
+    would otherwise send its registry into os.environ.
     """
     s = name = key
     while s and (s[0].isspace() or s[0] == "﻿"):
@@ -116,7 +105,7 @@ def _strip_export_prefix(key: str) -> str:
 
 
 def _strip_balanced_quotes(value: str) -> str:
-    """Strip one balanced pair of surrounding quotes; anything else is kept verbatim.
+    """Strip one balanced pair of surrounding quotes.
 
     memory_bridge.py and mcp/vector-skill.py hold their own copies, because none of the
     three may import another: change all three. Never applied to _read_secret_file,
@@ -130,10 +119,7 @@ def _strip_balanced_quotes(value: str) -> str:
 def _parse_env_val(val: str) -> str:
     """Parse a .env value, stripping balanced quotes and inline comments.
 
-    Order matters: quote protection is checked first so that hashes embedded
-    in balanced quotes (e.g. KEY="foo # bar") are preserved verbatim rather
-    than truncated by comment stripping. Inverting this order breaks quoted
-    hash values.
+    Quotes are checked before comments, or KEY="foo # bar" is truncated at the hash.
     """
     val = val.strip()
     if not val:
@@ -153,58 +139,44 @@ def _parse_env_val(val: str) -> str:
     return _strip_balanced_quotes(val)
 
 
+def _env_lines(content: str) -> "Iterator[tuple[int, str, str]]":
+    """(line number, key without `export`, unparsed value) for each assignment line."""
+    for number, line in enumerate(content.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = _strip_export_prefix(key).strip()
+        if key:
+            yield number, key, value
+
+
 def read_env_value(
     env_path: "Path | str | None", key: str, default: "str | None" = None
 ) -> "str | None":
-    """Return the parsed value of `key` from the .env file at `env_path`.
-
-    Uses the single Python parser for framework environment files:
-    normalises CRLF, strips balanced quotes, strips inline comments
-    outside quotes, and resolves deterministically with last-definition-wins.
-    Returns `default` if the file does not exist or the key is not present.
-    """
-    if env_path is None:
-        p = _select_env_file()
-    else:
-        p = Path(env_path)
+    """The parsed value of `key` in the .env file; a repeated key, in any casing, yields its last line's value."""
+    p = _select_env_file() if env_path is None else Path(env_path)
     if p is None or not p.is_file():
         return default
-
-    target_canonical = _normalize_key(key)
-    found = False
-    result = default
-
     try:
         content = p.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return default
 
-    for raw_line in content.splitlines():
-        line = raw_line.rstrip("\r\n").strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, _, val = line.partition("=")
-        k = _strip_export_prefix(k).strip()
-        if not k:
-            continue
-        if _normalize_key(k) == target_canonical:
-            found = True
-            result = _parse_env_val(val)
-
-    return result if found else default
-
-
-read_env_key = read_env_value
-
+    target = _normalize_key(key)
+    result = default
+    for _, name, value in _env_lines(content):
+        if _normalize_key(name) == target:
+            result = _parse_env_val(value)
+    return result
 
 
 def is_secret_key(name: str) -> bool:
     """True if name must never be exported to os.environ or forwarded into a child env.
 
-    KNOWN_CONFIG_NAMES is checked first and always wins, then KNOWN_SECRET_NAMES and
-    token_env names, then _SECRET_SUFFIXES. name is normalised once, first, matching
-    the storage side; normalising only one side inverts classification, and
-    AGENT_TOKENS needs the exact match because the plural misses the _TOKEN suffix.
+    KNOWN_CONFIG_NAMES must win over the suffixes. Normalise here as on the storage
+    side; normalising only one side inverts classification. AGENT_TOKENS needs the
+    exact entry because the plural misses the _TOKEN suffix.
     """
     key_norm = _normalize_key(name)
     if key_norm in KNOWN_CONFIG_NAMES:
@@ -215,12 +187,12 @@ def is_secret_key(name: str) -> bool:
 
 
 def _token_env_names(raw_json: str) -> set[str]:
-    """Normalised token_env names from LLM_BACKENDS_JSON, for classification only;
+    """Normalised token_env names, for classification only;
     hive_mind_proxy._load_llm_backends() does the real validation.
 
-    Must not raise. Invalid JSON or a non-list sets _llm_backends_json_parse_failed and
-    returns empty. Absent or empty is not a failure and clears the flag, as does a later
-    clean parse, so a corrected value un-wedges require_llm_backends_json_parses().
+    Must not raise. Invalid JSON or a non-list sets _llm_backends_json_parse_failed;
+    empty or a clean parse clears it, so a corrected value un-wedges
+    require_llm_backends_json_parses().
     """
     global _llm_backends_json_parse_failed
     names: set[str] = set()
@@ -245,7 +217,7 @@ def _token_env_names(raw_json: str) -> set[str]:
 
 
 def llm_backends_json_parse_failed() -> bool:
-    """True if the most recent load_split_env() found a non-empty, malformed LLM_BACKENDS_JSON.
+    """True if the last parse of a non-empty LLM_BACKENDS_JSON failed.
     Consulted by require_llm_backends_json_parses(), never by classification logic.
     """
     return _llm_backends_json_parse_failed
@@ -329,6 +301,19 @@ def _url_embeds_userinfo(url: str) -> bool:
     return parts.username is not None or parts.password is not None
 
 
+def _read_up_to_cap(fd: int) -> bytes:
+    """Reads to EOF or one byte past the cap: read(2) may return short, and a short read must never pass as the whole secret."""
+    chunks: list[bytes] = []
+    total = 0
+    while total <= _SECRET_FILE_MAX_BYTES:
+        chunk = os.read(fd, _SECRET_FILE_MAX_BYTES + 1 - total)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
 def _classify_secret_file(path: Path) -> str:
     """token_file_empty or token_refused. Never returns or logs the file's contents."""
     try:
@@ -339,25 +324,13 @@ def _classify_secret_file(path: Path) -> str:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_size > _SECRET_FILE_MAX_BYTES:
             return "token_refused"
-        chunks: list[bytes] = []
-        total = 0
-        while True:
-            chunk = os.read(fd, _SECRET_FILE_MAX_BYTES + 1 - total)
-            if not chunk:
-                break
-            chunks.append(chunk)
-            total += len(chunk)
-            if total > _SECRET_FILE_MAX_BYTES:
-                return "token_refused"
-        raw = b"".join(chunks).decode("utf-8", errors="replace").rstrip("\r\n")
+        data = _read_up_to_cap(fd)
     except OSError:
         return "token_refused"
     finally:
         os.close(fd)
-    if not raw.strip():
+    if len(data) <= _SECRET_FILE_MAX_BYTES and not data.decode("utf-8", errors="replace").strip():
         return "token_file_empty"
-    if _first_control_character(raw) is not None:
-        return "token_refused"
     return "token_refused"
 
 
@@ -372,33 +345,32 @@ def backend_credential_reason(token_env: str) -> "str | None":
     pointer = _lookup_environ(f"{token_env}_FILE")
     if pointer is None or not str(pointer).strip():
         return "token_missing"
-    classified = _classify_secret_file(Path(str(pointer).strip()))
-    if classified == "token_file_empty":
-        return "token_file_empty"
-    return "token_refused"
+    return _classify_secret_file(Path(str(pointer).strip()))
 
 
 _UNPARSED = object()
 
 
-def read_env_file(env_path: "Path | None") -> "dict[str, str]":
-    """Pairs from one env file. Does not write os.environ or the secret store.
+def _one_name_per_key(keys: "list[str]") -> "dict[str, str]":
+    """Normalised key -> the one name to set it under: as written, or upper case when casings differ."""
+    spellings: dict[str, set[str]] = {}
+    for key in keys:
+        spellings.setdefault(_normalize_key(key), set()).add(key)
+    return {norm: next(iter(seen)) if len(seen) == 1 else norm for norm, seen in spellings.items()}
 
-    Last line wins. export and a balanced quote pair are stripped the same way as load_split_env. A missing path is an empty map.
+
+def read_env_file(env_path: "Path | None") -> "dict[str, str]":
+    """Pairs from one env file; a repeated key, in any casing, carries its last line's value.
+    Does not write os.environ or the secret store.
+
+    `export` and quotes must be stripped as load_split_env strips them.
     """
     if env_path is None or not env_path.is_file():
         return {}
-    out: dict[str, str] = {}
-    for line in env_path.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, val = line.partition("=")
-        key = _strip_export_prefix(key).strip()
-        if not key:
-            continue
-        out[key] = _strip_balanced_quotes(val.strip())
-    return out
+    pairs = [(key, _strip_balanced_quotes(value.strip()))
+             for _, key, value in _env_lines(env_path.read_text())]
+    last = {_normalize_key(key): value for key, value in pairs}
+    return {name: last[norm] for norm, name in _one_name_per_key([key for key, _ in pairs]).items()}
 
 
 _TEMPLATE_KEY = re.compile(r"\s*#?\s*(?:export\s+)?([A-Z][A-Z0-9_]*)=")
@@ -433,15 +405,9 @@ def _repeated_key_notes(env_path: "Path | None") -> "list[str]":
     """
     if env_path is None or not env_path.is_file():
         return []
-    content = env_path.read_text()
     seen: dict[str, list[str]] = {}
-    for number, line in enumerate(content.splitlines(), 1):
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key = _strip_export_prefix(line.partition("=")[0]).strip()
-        if key:
-            seen.setdefault(_normalize_key(key), []).append(str(number))
+    for number, key, _ in _env_lines(env_path.read_text()):
+        seen.setdefault(_normalize_key(key), []).append(str(number))
     known = _known_env_names()
     notes = []
     for name, numbers in seen.items():
@@ -449,16 +415,15 @@ def _repeated_key_notes(env_path: "Path | None") -> "list[str]":
             continue
         stem = name[: -len("_FILE")] if name.endswith("_FILE") else name
         shown = name if name in known or stem in KNOWN_SECRET_NAMES else f"the key on lines {', '.join(numbers)}"
-        notes.append(f"NOTE: {shown} is set more than once in {env_path}; "
-                     "the gateway does not treat repeated lines consistently — keep one line.")
+        notes.append(f"NOTE: {shown} is set more than once in {env_path}. "
+                     "Repeated lines are not supported. "
+                     f"Line {numbers[-1]} is the one read from this file. "
+                     "Merge them into one line.")
     return notes
 
 
 def path_for_secure_env_file(override: "str | None") -> "Path | None":
-    """The file an explicit SECURE_ENV_FILE names. None loads nothing.
-
-    An empty string loads nothing. A set path that is missing, or is not a file, loads nothing and warns. None means this process's own selection.
-    """
+    """None means this process's own selection. An empty, missing or non-file path loads nothing."""
     if override is None:
         return _select_env_file()
     override = override.strip()
@@ -475,9 +440,8 @@ def path_for_secure_env_file(override: "str | None") -> "Path | None":
 
 
 def read_selected_env_file() -> "dict[str, str]":
-    """Pairs the gateway loader would take from the selected env file.
-
-    migrate_env --apply runs outside the gateway process, so a declaration that lives only in the file is invisible in os.environ. This does not write os.environ or the secret store.
+    """For callers outside the gateway, where a file-only declaration is not in os.environ.
+    Does not write os.environ or the secret store.
     """
     return read_env_file(_select_env_file())
 
@@ -491,11 +455,10 @@ def token_env_is_variable_name(value: str) -> bool:
 
 
 def _registry_text_from_picture(env: dict) -> str:
-    """AGENT_TOKENS as this picture holds it. Does not consult the operator shell.
-
-    A _FILE pointer is the path. The registry text is read from that file, the same tier the gateway uses, and is not returned anywhere but this check.
+    """AGENT_TOKENS as this picture holds it, following its _FILE pointer. Must not consult
+    the operator shell, and the registry text must not leave this check.
     """
-    pointer = env.get("AGENT_TOKENS_FILE") if "AGENT_TOKENS_FILE" in env else None
+    pointer = env.get("AGENT_TOKENS_FILE")
     if pointer and str(pointer).strip():
         loaded = _read_secret_file(Path(str(pointer).strip()), source="AGENT_TOKENS_FILE")
         if loaded:
@@ -591,11 +554,10 @@ _SECRET_FILE_MAX_BYTES = int(
 
 
 def _first_control_character(value: str) -> "tuple[int, str] | None":
-    """(offset, char) of the first C0 control character or DEL, else None.
+    """(offset, char) of the first C0 control character or DEL, the set aiohttp refuses in a header.
 
-    Deliberately NOT str.isprintable() or a unicodedata test: those also reject
-    non-ASCII letters and non-breaking spaces a secret may contain. This class is what
-    aiohttp refuses in a header value, per request rather than at load.
+    Do not use str.isprintable() or unicodedata: they also reject non-ASCII letters and
+    non-breaking spaces a secret may contain.
     """
     for offset, ch in enumerate(value):
         if ord(ch) < 0x20 or ch == "\x7f":
@@ -604,31 +566,23 @@ def _first_control_character(value: str) -> "tuple[int, str] | None":
 
 
 def _read_secret_file(path: Path, *, source: str) -> "str | None":
-    """Read one secret value from path. Never raises: any failure WARNS and returns
-    None so the caller falls through to the next tier; a mount that came and went must
-    not crash a daemon's startup.
+    """Read one secret value from path. Never raises: a failure warns and returns None,
+    so the caller falls through to the next tier; a mount that came and went must not
+    crash a daemon's startup.
 
-    The order matters. O_NONBLOCK stops the open blocking on a FIFO with no writer.
-    fstat the OPEN fd, never re-stat the path, so check and read hit the same object.
-    S_ISREG refuses a FIFO, device, directory or socket before a byte is read: a typo'd
-    _FILE pointer to a FIFO or /dev/zero would otherwise hang the gateway before its
-    listener, with no log line. Over-cap is decided from st_size first; the read loops
-    because read(2) may return short and a short read must never pass as the whole
-    secret; the length check stays as a backstop for a file whose st_size lies. An
-    over-cap file is unset, never truncated.
+    Keep the order: O_NONBLOCK so a FIFO cannot hang the open; fstat the open fd, never
+    re-stat the path, so check and read hit the same object; S_ISREG before any read, or
+    a pointer to a FIFO or /dev/zero hangs the gateway with no log line; size check, with
+    a backstop for a lying st_size. An over-cap file is unset, never truncated.
 
-    Deliberately NO O_NOFOLLOW: Kubernetes mounts a Secret as symlinks through a swapped
-    ..data directory, so it would make every such mount unreadable, and real
-    substitution defence needs an owner/parent-directory check too. Read this before
-    adding it. Loose permissions WARN but do not refuse: the Docker _FILE convention
-    commonly mounts 0444.
+    Deliberately no O_NOFOLLOW: Kubernetes mounts Secrets as symlinks, and real
+    substitution defence needs an owner/parent-directory check too. Loose permissions
+    warn only: Docker mounts commonly use 0444.
 
-    Strips only a trailing run of CR and LF, never .strip() or .rstrip(), which would
-    eat spaces that can be part of the secret. Any other control character, a trailing
-    tab included, is corruption and is refused. The warning names the source, path,
-    byte and character offset, never the value or its length. Left in, aiohttp rejects
-    every upstream request with nothing naming the key file; refusing at load makes it
-    one journal line.
+    Strip only trailing CR/LF, never .strip() or .rstrip(): spaces can be part of the
+    secret. Any other control character, a trailing tab included, is refused here, or
+    aiohttp rejects every request with nothing naming the key file. A warning never
+    holds the value or its length.
     """
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
@@ -659,18 +613,7 @@ def _read_secret_file(path: Path, *, source: str) -> "str | None":
                   f"treating as unset", file=sys.stderr)
             return None
         try:
-            # Loop until EOF or cap; a single read may return fewer bytes than available.
-            chunks: list[bytes] = []
-            total = 0
-            while True:
-                chunk = os.read(fd, _SECRET_FILE_MAX_BYTES + 1 - total)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                total += len(chunk)
-                if total > _SECRET_FILE_MAX_BYTES:
-                    break  # backstop trip — st_size lied; stop reading now
-            raw_bytes = b"".join(chunks)
+            raw_bytes = _read_up_to_cap(fd)
         except OSError as exc:
             print(f"[secure_env] WARNING: {source} ({path}) could not be read "
                   f"({exc}) — falling through to the next credential source",
@@ -687,8 +630,6 @@ def _read_secret_file(path: Path, *, source: str) -> "str | None":
         return None
 
     raw = raw_bytes.decode("utf-8", errors="replace")
-    # Only trailing CR and LF are write artefacts. A trailing space stays (it can be
-    # part of a secret); a tab is corruption, refused below.
     raw = raw.rstrip("\r\n")
     if not raw.strip():
         print(f"[secure_env] WARNING: {source} ({path}) is empty — treating "
@@ -703,7 +644,8 @@ def _read_secret_file(path: Path, *, source: str) -> "str | None":
               f"— refusing to use it, treating as "
               f"unset. A secret read from a file must not contain control "
               f"characters (they cannot appear in an HTTP header value). "
-              f"Rewrite the file with: printf '%s' '<key>' > {path}",
+              f"If the file holds the key, keep the key on one line with no "
+              f"control characters.",
               file=sys.stderr)
         return None
     return raw
@@ -713,11 +655,7 @@ _PRIVATE_NAME_SUFFIXES = (".local", ".lan", ".internal", ".home", ".home.arpa", 
 
 
 def _bearer_transport_ok(backend_url: str, plaintext_ok: bool = False) -> bool:
-    """Check whether bearer auth may be sent to `backend_url`.
-
-    A key over plaintext to a public host is a key published to the path.
-    Allows https, non-global IP/local host destinations (.local, .lan, .internal,
-    .home, .home.arpa, .ts.net), or plaintext http with plaintext_ok true."""
+    """Whether bearer auth may be sent: a key over plaintext to a public host is published to the path."""
     try:
         parts = urllib.parse.urlsplit(backend_url)
     except Exception:
@@ -784,12 +722,7 @@ def encoder_key_configured(kind: str) -> bool:
 def encoder_auth_headers(kind: str, url: str) -> dict:
     """Authorization for one encoder, or {}. This is the only place the header is built.
 
-    The value comes from get_secret, so a plaintext line, a *_FILE pointer and
-    $CREDENTIALS_DIRECTORY all work. A missing file is the loader's warning and
-    yields no header. ENCODER_PLAINTEXT_OK false withholds the key from a public
-    http address; the request still goes out. A value that is not visible ASCII
-    after stripping is withheld the same way. The warning names the variable
-    and is printed once for that variable in the process.
+    A withheld key does not stop the request.
     """
     value = _encoder_token(kind)
     if not value:
@@ -821,8 +754,7 @@ def encoder_key_refused(kind: str, http_status: int) -> bool:
 def encoder_plaintext_warnings(urls: dict) -> list[str]:
     """URLs whose configured key is withheld because ENCODER_PLAINTEXT_OK is false.
 
-    One entry per URL. The value is never included. A missing file is the loader's
-    message, not this list.
+    Never include the key value. A missing file is the loader's message, not this list.
     """
     if encoder_plaintext_ok():
         return []
@@ -842,9 +774,8 @@ _VALID_KEY_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 
 def _credentials_directory_secret(key: str) -> "str | None":
-    """Tier 2: $CREDENTIALS_DIRECTORY/<key.lower()>, systemd LoadCredential=. This
-    module only reads that variable, never sets it. A credential named in another case
-    is a silent miss by construction.
+    """Tier 2, systemd LoadCredential=. This module only reads $CREDENTIALS_DIRECTORY,
+    never sets it. A credential named in another case is a silent miss.
     """
     if not _VALID_KEY_NAME.match(key):
         # The candidate is not a variable name. Printing it would publish a key parked in token_env.
@@ -863,9 +794,8 @@ def _credentials_directory_secret(key: str) -> "str | None":
 
 
 def _file_indirection_secret(key: str, file_values: dict) -> "str | None":
-    """Tier 3: <KEY>_FILE, the Docker convention. The path follows os.environ, then the
-    .env file. Only the secret is withheld from os.environ, never the path, which is
-    not sensitive.
+    """Tier 3, <KEY>_FILE. The path comes from os.environ, then the .env file. Only the
+    secret is withheld from os.environ, never the path, which is not sensitive.
     """
     if not _VALID_KEY_NAME.match(key):
         # Same omission as the credentials-directory gate: the text is not a name.
@@ -881,11 +811,7 @@ def _file_indirection_secret(key: str, file_values: dict) -> "str | None":
 
 
 def _warn_secrets_in_exec_environment(candidate_keys: set) -> None:
-    """Advisory only, never a refusal: a known secret already in this process's exec
-    environment is visible in /proc/<pid>/environ and inherited by a child copying
-    os.environ. The value is still honoured. Logs the key NAME only, never a value, once
-    per process.
-    """
+    """Advisory only, never a refusal. Log the key name, never the value."""
     for key in sorted(candidate_keys):
         if key in os.environ and key not in _advised_exec_env_names:
             _advised_exec_env_names.add(key)
@@ -902,14 +828,13 @@ def _warn_secrets_in_exec_environment(candidate_keys: set) -> None:
 
 
 def _derive_file_pointer_candidates(file_values: dict) -> set[str]:
-    """Derive K as a secret candidate from each <K>_FILE in os.environ or the parsed
-    .env, only when is_secret_key(K) accepts it.
+    """K for each <K>_FILE in os.environ or the .env that is_secret_key(K) accepts.
 
-    Without this, a pointer for an unlisted key resolves to nothing with no warning. An
-    operator's own `export PG_PASSWORD_FILE=...` must still work, so os.environ stays in
-    the scan, but the non-secret warning fires only for a name from the .env file, once
-    per process: an ambient SSL_CERT_FILE is not this framework's business. Names are
-    case-folded first so `agent_tokens_file=` is not silently ignored.
+    Without this, a pointer for an unlisted key resolves to nothing with no warning.
+    os.environ stays in the scan because an operator's own `export PG_PASSWORD_FILE=...`
+    must still work. The ignored-pointer warning is only for names from the .env file:
+    an ambient SSL_CERT_FILE is not this framework's business. Names are case-folded
+    first so `agent_tokens_file=` is not silently ignored.
     """
     candidates: set[str] = set()
     file_keys_canonical = set(file_values)   # already canonical
@@ -933,10 +858,7 @@ def _derive_file_pointer_candidates(file_values: dict) -> set[str]:
 
 
 def _derive_credentials_directory_candidates() -> set[str]:
-    """Derive a candidate from each $CREDENTIALS_DIRECTORY entry's uppercased filename,
-    only when is_secret_key() accepts it. Without this, LoadCredential= for an unlisted
-    key silently delivers nothing.
-    """
+    """Without this, LoadCredential= for an unlisted secret key delivers nothing."""
     candidates: set[str] = set()
     cred_dir = os.environ.get("CREDENTIALS_DIRECTORY", "").strip()
     if not cred_dir:
@@ -955,10 +877,9 @@ def _derive_credentials_directory_candidates() -> set[str]:
 def _select_env_file() -> "Path | None":
     """Which .env this process loads: the one decision point.
 
-    SECURE_ENV_FILE overrides the walk. A path names the file; a set-but-missing path
-    warns and loads NOTHING, never a different file than the one named. The empty string
-    loads no file: the hermeticity contract in tests/conftest.py, because setdefault
-    re-adds what delenv removed. Unset: shared-memory/.env, then the repo root.
+    A set-but-missing SECURE_ENV_FILE loads NOTHING, never a file the operator did not
+    name. The empty string loads no file (tests/conftest.py relies on it, because
+    setdefault re-adds what delenv removed). Unset: shared-memory/.env, then the repo root.
     """
     override = os.environ.get("SECURE_ENV_FILE")
     if override is not None:
@@ -978,35 +899,18 @@ def _select_env_file() -> "Path | None":
 
 
 def load_split_env() -> None:
-    """Parse the framework .env and split it between os.environ (config, via setdefault)
-    and in-process secrets.
+    """Split the framework .env between os.environ (config) and _secrets.
 
-    Parsed by hand, never with dotenv or any parser library: an env loader must not
-    depend on a library that might be missing. Idempotent and additive; it never clears
-    what an earlier call or an operator's export established.
-
-    Secrets resolve $CREDENTIALS_DIRECTORY, <KEY>_FILE, then the plaintext value.
-    Candidates are secret-classified file keys, KNOWN_SECRET_NAMES, token_env names, and
-    each secret-classified <K>_FILE pointer and $CREDENTIALS_DIRECTORY entry, so a
-    headless deployment with no plaintext .env can resolve any secret-classified key.
-
-    File keys collapse to canonical form once, here, the last definition winning, after a
-    leading `export ` is stripped. Otherwise a variant spelling of LLM_BACKENDS_JSON reads
-    as absent, bypassing its malformed-JSON refusal, and case variants of one secret
-    compete by set order instead of file order.
+    Parsed by hand, never with dotenv: an env loader must not depend on a library that
+    might be missing. Idempotent and additive; it never clears what an earlier call or an
+    operator's export established. Keys collapse to canonical form once, or a variant spelling
+    of LLM_BACKENDS_JSON bypasses its malformed-JSON refusal.
     """
     env_path = _select_env_file()
 
     raw_pairs: list[tuple[str, str]] = []
     if env_path is not None:
-        for line in env_path.read_text().splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, _, val = line.partition("=")
-            key = _strip_export_prefix(key).strip()
-            if not key:
-                continue
+        for _, key, val in _env_lines(env_path.read_text()):
             val = val.strip()
             unquoted_val = _strip_balanced_quotes(val)
             if unquoted_val != val:
@@ -1018,7 +922,7 @@ def load_split_env() -> None:
                 )
             raw_pairs.append((key, unquoted_val))
 
-    # One spelling per key, last line wins. Otherwise two casings race a set's iteration order.
+    # One value per key, from its last line. Otherwise two casings race a set's iteration order.
     file_values: dict[str, str] = {}
     for key, val in raw_pairs:
         file_values[_normalize_key(key)] = val
@@ -1028,9 +932,9 @@ def load_split_env() -> None:
     _dynamic_secret_names.update(_token_env_names(llm_json))
 
     # Config keeps the operator's spelling in os.environ. Secrets skip this path entirely.
-    for key, val in raw_pairs:
-        if not is_secret_key(key):
-            os.environ.setdefault(key, val)
+    for norm, name in _one_name_per_key([key for key, _ in raw_pairs]).items():
+        if not is_secret_key(norm) and norm not in _unexported_names:
+            os.environ.setdefault(name, file_values[norm])
 
     # Includes names that exist only as a _FILE pointer or a credentials-directory entry. Without those, a present file resolved to None.
     candidate_secret_keys = (
@@ -1057,16 +961,10 @@ def load_split_env() -> None:
 def get_secret(name: str, default: "str | None" = None) -> "str | None":
     """The one way a framework process reads a secret.
 
-    Every os.environ step runs before either _secrets step. Do not reorder them: the
-    operator's own export must beat the file store at both the exact and canonical step.
-      1. Exact match in os.environ.
-      2. Canonical match in os.environ, a scan of its key names: POSIX os.environ is
-         case-sensitive, so a second exact lookup could never find a lowercase export.
-      3. Exact match in _secrets.
-      4. Canonical match in _secrets, where load_split_env() stores what it resolved;
-         without it get_secret("AGENT_TOKENS") misses an `agent_tokens=` line.
-    Returns default if unresolved.
+    Both os.environ lookups must run before either _secrets lookup: the operator's own
+    export beats the file store. The canonical steps catch a lowercase export or line.
     """
+    # Not _lookup_environ: the env coverage test follows only one level of helpers.
     if name in os.environ:
         return os.environ[name]
     canonical = _normalize_key(name)
@@ -1083,10 +981,9 @@ def get_secret(name: str, default: "str | None" = None) -> "str | None":
 def read_daemon_token_from_fd(env_var: str = "AGENT_TOKEN_FD") -> "str | None":
     """Read this daemon's AGENT_TOKEN from the pipe fd inherited at spawn.
 
-    Only the fd number travels in env_var; the value crosses the pipe buffer alone, so
-    it is in no /proc/<pid>/environ, argv or file. Never raises: returns None when unset,
-    invalid or unreadable, so a daemon started directly falls back to get_secret instead
-    of a silent 401.
+    Only the fd number travels in env_var, so the value is in no environ, argv or file.
+    Never raises: on None a daemon started directly falls back to get_secret instead of
+    a silent 401.
     """
     raw_fd = os.environ.get(env_var, "").strip()
     if not raw_fd:
@@ -1110,13 +1007,11 @@ def read_daemon_token_from_fd(env_var: str = "AGENT_TOKEN_FD") -> "str | None":
 
 def require_db_credentials(*, pg_password: str, pg_conn: str, neo4j_password: str,
                             daemon_name: str) -> None:
-    """Fail loudly when database authentication is missing.
+    """Call from a daemon's '__main__' guard only, never at import, so test collection
+    is not interrupted.
 
-    Must be called from a daemon's '__main__' guard only, never at module import time,
-    so test collection is not interrupted.
-
-    pg_conn must be the raw PG_CONN, not a default DSN: a constructed DSN always looks
-    non-empty even when it embeds an empty password, which would defeat this check.
+    pg_conn must be the raw PG_CONN: a default DSN looks non-empty even with an empty
+    password.
     """
     if not pg_password and not pg_conn:
         config_fatal(
@@ -1135,10 +1030,7 @@ def require_db_credentials(*, pg_password: str, pg_conn: str, neo4j_password: st
 
 def pg_dsn(password: str, *, user: str = "postgres", host: str = "localhost",
            port: str | int = 5432, dbname: str = "agent_data") -> str:
-    """Build the default Postgres URL with the password percent-encoded.
-
-    `quote(safe="")` is used because both drivers percent-decode the userinfo, and
-    `quote_plus` would turn a space into a literal `+`. A supplied PG_CONN is used
-    verbatim instead of passing through here.
+    """The default Postgres URL. Not quote_plus: both drivers percent-decode, so a space would become `+`.
+    A supplied PG_CONN is used verbatim, not passed through here.
     """
     return f"postgresql://{user}:{urllib.parse.quote(password, safe='')}@{host}:{port}/{dbname}"

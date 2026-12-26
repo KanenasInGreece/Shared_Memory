@@ -1036,11 +1036,10 @@ def test_a_repeated_key_is_noted_without_values_or_unknown_names(tmp_path, mode)
     }, tmp_path=tmp_path, env_unset=("PG_PASSWORD", "LLM_BACKENDS_JSON"))
     text = proc.stdout + proc.stderr
     assert proc.returncode == 0, text
-    tail = (f"is set more than once in {env_file}; the gateway does not treat repeated lines "
-            "consistently — keep one line.")
+    head = f"is set more than once in {env_file}. Repeated lines are not supported."
     assert ("Effective configuration:" if mode else "none — the gateway would boot") in proc.stdout
-    assert f"NOTE: PG_PASSWORD {tail}" in proc.stdout
-    assert f"NOTE: the key on lines 3, 4 {tail}" in proc.stdout
+    assert f"NOTE: PG_PASSWORD {head} Line 2 is the one read from this file." in proc.stdout
+    assert f"NOTE: the key on lines 3, 4 {head} Line 4 is the one read from this file." in proc.stdout
     assert "marker-" not in text
     assert "zq9fragment" not in text.lower()
 
@@ -1470,10 +1469,11 @@ def test_unsuffixed_token_env_is_not_in_the_child_environment(tmp_path):
 
 @pytest.mark.parametrize("mode", [["--phase-a-only"], []])
 def test_no_unit_file_token_env_is_not_in_the_child_environment(tmp_path, mode):
-    """The shell's JSON wins, and the file's token_env (no secret suffix) still stays out of systemctl."""
+    """The shell's JSON wins; the file's token_env and *_FILE stem still stay out of systemctl."""
     env_file = tmp_path / "gateway.env"
     env_file.write_text(
-        f"LLM_BACKENDS_JSON={_ACME_JSON}\nACME_HANDLE={_ACME_MARKER}\nSM_PROBE_AFTER_LOAD=yes\n")
+        f"LLM_BACKENDS_JSON={_ACME_JSON}\nACME_HANDLE={_ACME_MARKER}\nSM_PROBE_AFTER_LOAD=yes\n"
+        f"WIDGET_FILE=/tmp/widget-not-read\nWIDGET={_WIDGET_MARKER}\n")
     bindir, log_path = _logging_child_stub(tmp_path / "stub", _NOT_FOUND_SHOW)
     proc = _run(mode, env_overrides={
         "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
@@ -1481,7 +1481,8 @@ def test_no_unit_file_token_env_is_not_in_the_child_environment(tmp_path, mode):
         "SM_CHILD_SHOW": str(tmp_path / "stub" / "show.txt"),
         "SECURE_ENV_FILE": str(env_file),
         "LLM_BACKENDS_JSON": _GOOD_BACKEND,
-    }, tmp_path=tmp_path, env_unset=("ACME_HANDLE", "AGENT_TOKENS", "SM_PROBE_AFTER_LOAD"))
+    }, tmp_path=tmp_path, env_unset=(
+        "ACME_HANDLE", "AGENT_TOKENS", "SM_PROBE_AFTER_LOAD", "WIDGET", "WIDGET_FILE"))
     text = proc.stdout + proc.stderr
     assert proc.returncode == 0, text
     logged = log_path.read_text(encoding="utf-8")
@@ -1490,10 +1491,36 @@ def test_no_unit_file_token_env_is_not_in_the_child_environment(tmp_path, mode):
     assert "SM_PROBE_AFTER_LOAD=yes" in logged
     assert _ACME_MARKER not in logged
     assert _ACME_MARKER not in text
+    assert _WIDGET_MARKER not in logged
+    assert _WIDGET_MARKER not in text
 
 
 def mode_label(mode):
     return "phase-a" if mode else "full"
+
+
+@pytest.mark.parametrize("unit_show", [_NOT_FOUND_SHOW, _LOADED_SHOW], ids=["no-unit", "loaded-unit"])
+def test_only_a_secret_file_stem_is_reported_as_a_credential(tmp_path, unit_show):
+    """SSL_CERT_FILE is not a secret pointer; EMBEDDER_API_KEY_FILE is, and stays listed."""
+    cert = tmp_path / "cert.pem"
+    cert.write_text("-----BEGIN CERTIFICATE-----\nMARKER_CERT\n-----END CERTIFICATE-----\n")
+    key_file = tmp_path / "embedder.key"
+    key_file.write_text("sk-file-stem-marker\n")
+    env_file = tmp_path / "gateway.env"
+    env_file.write_text(f"EMBEDDER_API_KEY_FILE={key_file}\n")
+    proc = _run(["--phase-a-only"], env_overrides={
+        "PATH": _unit_path(tmp_path, unit_show),
+        "SECURE_ENV_FILE": str(env_file),
+        "SSL_CERT_FILE": str(cert),
+    }, tmp_path=tmp_path, env_unset=("SSL_CERT", "EMBEDDER_API_KEY", "EMBEDDER_API_KEY_FILE", "AGENT_TOKENS"))
+    text = proc.stdout + proc.stderr
+    assert proc.returncode == 0, text
+    listed = {line.split()[0]: line.split()[-1] for line in proc.stdout.splitlines() if "has_credential=" in line}
+    assert listed.get("EMBEDDER_API_KEY") == "has_credential=True", text
+    assert "SSL_CERT" not in listed, text
+    assert "control character" not in text
+    assert "MARKER_CERT" not in text
+    assert "sk-file-stem-marker" not in text
 
 
 def test_non_utf8_unit_environment_file_does_not_exit_0(tmp_path):

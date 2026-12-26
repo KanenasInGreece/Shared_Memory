@@ -38,17 +38,29 @@ die() { red "✗ $*"; exit 1; }
 load_env() {
   local f="$1" line key val
   [[ -f "$f" ]] || return 0
+  # awk first: a repeated key, in any casing or behind `export`, takes its last line's value.
   while IFS= read -r line || [[ -n "$line" ]]; do
-    line="${line%$'\r'}"
-    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
     [[ "$line" == *=* ]] || continue
     key="${line%%=*}"; val="${line#*=}"
     key="${key#"${key%%[![:space:]]*}"}"; key="${key%"${key##*[![:space:]]}"}"
+    val="${val#"${val%%[![:space:]]*}"}"; val="${val%"${val##*[![:space:]]}"}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     [[ -n "${!key+x}" ]] && continue
     [[ "$val" =~ ^\".*\"$ || "$val" =~ ^\'.*\'$ ]] && val="${val:1:${#val}-2}"
     export "$key=$val"
-  done < "$f"
+  done < <(awk '
+    { sub(/\r$/, "") }
+    /^[[:space:]]*(#|$)/ || !/=/ { next }
+    {
+      key = substr($0, 1, index($0, "=") - 1)
+      sub(/^[[:space:]]+/, "", key); sub(/[[:space:]]+$/, "", key)
+      if (tolower(key) ~ /^export[[:space:]]/) { key = substr(key, 7); sub(/^[[:space:]]+/, "", key) }
+      u = toupper(key)
+      if (!(u in name)) { name[u] = key; order[++n] = u } else if (name[u] != key) mixed[u] = 1
+      last[u] = substr($0, index($0, "=") + 1)
+    }
+    END { for (i = 1; i <= n; i++) { u = order[i]; print (u in mixed ? u : name[u]) "=" last[u] } }
+  ' "$f")
 }
 
 load_env "$ENV_FILE"

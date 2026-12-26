@@ -255,7 +255,7 @@ A non-null outbox `failed_age` is for the operator (see the runbook). The client
 bash <skill-dir>/scripts/update_skill.sh
 ```
 
-The token is `AGENT_TOKEN` in `<skill-dir>/.env`, mode 600. Do not source the file (`.`), print it with `cat`, or paste it. The script never overwrites `.env`. It appends each example key that the file does not have. If your token is under another name, the script adds a placeholder `AGENT_TOKEN` and the client sends it. Move the real value to `AGENT_TOKEN` before the next call.
+The token is `AGENT_TOKEN` in `<skill-dir>/.env`, mode 600. Do not source the file (`.`), print it with `cat`, or paste it. The script never overwrites `.env`. It appends each example key that the file does not have, except `AGENT_TOKEN`. If your token is under another name, the script warns that there is no `AGENT_TOKEN` line. Move the real value to `AGENT_TOKEN` before the next call.
 
 While `doctor` says incompatible, `search` works. Do not `save`, `save_decision` or `save_retrospective` until you update.
 

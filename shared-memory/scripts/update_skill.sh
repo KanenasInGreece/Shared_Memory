@@ -50,13 +50,17 @@ echo "Checking shared-memory skill at: $SKILL_DIR"
 echo ""
 
 # A missing or placeholder token is reported on its own, so it is not mistaken for a version skew.
+# A repeated key takes its last line, so only that one is judged.
+_token_line="$(grep -iE '^[[:space:]]*(export[[:space:]]+)?AGENT_TOKEN[[:space:]]*=' "$ENV_FILE" 2>/dev/null | tail -n1 || true)"
+_token_value="${_token_line#*=}"
+_token_value="${_token_value#"${_token_value%%[![:space:]]*}"}"
 if [ ! -f "$ENV_FILE" ]; then
     echo "⚠  No .env found at $ENV_FILE"
     echo "   This client has no AGENT_TOKEN configured — saves/searches will fail"
     echo "   auth even after updating. See SKILL.md § Authentication."
-elif ! grep -q '^AGENT_TOKEN=' "$ENV_FILE" 2>/dev/null; then
+elif [ -z "$_token_line" ]; then
     echo "⚠  .env exists but has no AGENT_TOKEN= line — auth will fail."
-elif grep -q '^AGENT_TOKEN=tok_change_me' "$ENV_FILE" 2>/dev/null; then
+elif [[ "$_token_value" == tok_change_me* ]]; then
     echo "⚠  AGENT_TOKEN is still the placeholder value — mint and set a real"
     echo "   token (see SKILL.md § Authentication) before relying on saves."
 else
@@ -142,9 +146,11 @@ done < "$MANIFEST"
 if [ -n "$ENV_EXAMPLE_STAGE" ] && [ -f "$ENV_FILE" ]; then
     added=0
     while IFS= read -r line || [ -n "$line" ]; do
-        key="$(echo "$line" | sed -n 's/^#\{0,1\}[[:space:]]*\([A-Z_][A-Z0-9_]*\)=.*/\1/p')"
+        key="$(echo "$line" | sed -n 's/^#\{0,1\}[[:space:]]*\([A-Z_][A-Z0-9_]*\)[[:space:]]*=.*/\1/p')"
         [ -z "$key" ] && continue
-        if ! grep -q "^#\{0,1\}[[:space:]]*${key}=" "$ENV_FILE" 2>/dev/null; then
+        # A placeholder token is no use to a client, and grep misses a real one behind a byte-order mark.
+        [ "$key" = "AGENT_TOKEN" ] && continue
+        if ! grep -qiE "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=" "$ENV_FILE" 2>/dev/null; then
             printf '\n%s\n' "$line" >> "$ENV_FILE"
             echo "  + added new .env key: $key (see .env for its default/comment)"
             added=$((added + 1))

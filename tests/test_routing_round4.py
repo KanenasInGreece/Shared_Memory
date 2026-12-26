@@ -427,7 +427,6 @@ def test_r3_wait_logs_one_line_across_polls(monkeypatch, caplog):
     g = _fresh(monkeypatch, [
         _backend(LOCAL, model="shared-backend", n_ctx=8192, max_output=512, max_inflight=1),
     ])
-    g.LLM_MAX_INFLIGHT_POLL_S = 0.01
     g._llm_inflight[LOCAL] = 1
     proxy = g.AsyncHiveMindProxy()
     session = _Session([_stop()])
@@ -435,7 +434,7 @@ def test_r3_wait_logs_one_line_across_polls(monkeypatch, caplog):
 
     async def _free():
         await asyncio.sleep(0.08)
-        g._llm_inflight[LOCAL] = 0
+        g._release_llm_slot(LOCAL, 0.0, False, record=False)
 
     async def _go():
         task = asyncio.create_task(_free())
@@ -459,7 +458,6 @@ def _busy_paid(monkeypatch, *, peer_priority=1, cool_peer=False):
     ])
     monkeypatch.setenv("ROUTE_KEY_B", "sk-route-b")
     g = __import__("importlib").reload(g)
-    g.LLM_MAX_INFLIGHT_POLL_S = 0.01
     g._llm_inflight[PAID] = 1
     if cool_peer:
         import time
@@ -487,7 +485,7 @@ def test_r4_cooled_peer_is_not_the_destination(monkeypatch):
 
     async def _free():
         await asyncio.sleep(0.04)
-        g._llm_inflight[PAID] = 0
+        g._release_llm_slot(PAID, 0.0, False, record=False)
 
     async def _go():
         task = asyncio.create_task(_free())
@@ -509,7 +507,7 @@ def test_r4_peer_at_another_priority_is_skipped(monkeypatch):
 
     async def _free():
         await asyncio.sleep(0.04)
-        g._llm_inflight[PAID] = 0
+        g._release_llm_slot(PAID, 0.0, False, record=False)
 
     async def _go():
         task = asyncio.create_task(_free())
@@ -528,7 +526,6 @@ def test_r4_waiter_does_not_pass_a_full_backend(monkeypatch):
     g = _fresh(monkeypatch, [
         _backend(LOCAL, model="shared-backend", n_ctx=8192, max_output=512, max_inflight=1),
     ])
-    g.LLM_MAX_INFLIGHT_POLL_S = 0.01
     g._llm_inflight[LOCAL] = 1
     proxy = g.AsyncHiveMindProxy()
     session = _Session([_stop()])
@@ -856,7 +853,6 @@ async def test_c6_hangup_during_a_wait_does_not_call_the_backend(monkeypatch):
         _backend(f"http://127.0.0.1:{up_port}/v1", model="shared-backend",
                  n_ctx=8192, max_output=512, max_inflight=1),
     ])
-    g.LLM_MAX_INFLIGHT_POLL_S = 0.01
     proxy = g.AsyncHiveMindProxy()
     await proxy.start_session()
     app = aw.Application()
@@ -1473,12 +1469,14 @@ def test_d7_disconnect_and_slot_free_in_the_same_poll(monkeypatch):
     req = _req()
     req.transport = object()
 
-    async def _sleep(_delay):
+    async def _go():
+        task = asyncio.create_task(proxy.handle_proxy(req))
+        await asyncio.sleep(0.03)
         req.transport = None
-        g._llm_inflight[LOCAL] = 0
+        g._release_llm_slot(LOCAL, 0.0, False, record=False)
+        return await asyncio.wait_for(task, 1)
 
-    monkeypatch.setattr(g.asyncio, "sleep", _sleep)
-    resp = asyncio.run(proxy.handle_proxy(req))
+    resp = asyncio.run(_go())
     assert session.calls == []
     assert resp.status == 499
 
@@ -1488,7 +1486,6 @@ def test_d8_wait_and_move_lines_scrub_the_model(monkeypatch, caplog):
     g = _fresh(monkeypatch, [
         _backend(LOCAL, model=dirty, n_ctx=8192, max_output=512, max_inflight=1),
     ])
-    g.LLM_MAX_INFLIGHT_POLL_S = 0.01
     g._llm_inflight[LOCAL] = 1
     proxy = g.AsyncHiveMindProxy()
     session = _Session([_stop()])
@@ -1496,7 +1493,7 @@ def test_d8_wait_and_move_lines_scrub_the_model(monkeypatch, caplog):
 
     async def _free():
         await asyncio.sleep(0.03)
-        g._llm_inflight[LOCAL] = 0
+        g._release_llm_slot(LOCAL, 0.0, False, record=False)
 
     async def _go():
         task = asyncio.create_task(_free())

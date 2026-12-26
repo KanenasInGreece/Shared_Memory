@@ -265,11 +265,11 @@ is backlogged `connection_lost`. After any other paid reply, a later ending
 that would have queued is `connection_lost` as well. A free 429, a free 503,
 or a context refusal with no usage does not count as paid.
 
-**Capacity wait** (`LLM_MAX_INFLIGHT_POLL_S`) — a busy backend is waited for.
+**Capacity wait** — a busy backend is waited for.
 A free self-hosted backend at the same priority is used instead of waiting.
 Busy work does not move to a paid backend while that peer is free. A busy
 paid backend gives way to that peer too, and otherwise waits. There is no
-deadline and no waiter cap. The poll interval is the pause between checks.
+deadline and no waiter cap. A waiting request wakes when a slot is released.
 Entering a wait logs `Waiting for model X: at capacity` once. A backend that
 never answers holds the daemon's backup lock for the whole cycle, so backups
 and thematic folds wait with it, until busy signals ship as v1.0.45.

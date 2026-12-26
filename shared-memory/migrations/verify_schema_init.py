@@ -103,25 +103,34 @@ def _load_env() -> None:
     only a FALLBACK, and the candidate-list form is what keeps a correctly
     installed machine working (three scripts once read the root alone and died).
 
-    First definition wins, and the real environment always wins: values already
+    The real environment always wins: values already
     exported must not be overwritten by a file, or an operator pointing the tool
     at another database with an env var would silently be given this one.
     """
     for candidate in (HERE.parent / ".env", HERE.parent.parent / ".env"):
         if not candidate.is_file():
             continue
+        pairs = []
         for line in candidate.read_text().splitlines():
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, _, val = line.partition("=")
-            key = key.strip()
+            key = re.sub(r"^export\s+", "", key.strip(), flags=re.IGNORECASE)
             if not key:
                 # A pasted banner line ("=== ... ===") has no key, and
                 # os.environ.setdefault("", ...) raises OSError [Errno 22].
                 # Skip it, exactly as secure_env.py's loader does.
                 continue
-            os.environ.setdefault(key, val.strip())
+            pairs.append((key, val.strip()))
+        # A repeated key takes its last line. The exported environment still wins.
+        last = {key.upper(): val for key, val in pairs}
+        names = {}
+        for key, _ in pairs:
+            # Two casings of one key are set once, under the upper-case name.
+            names[key.upper()] = key if names.get(key.upper(), key) == key else key.upper()
+        for norm, name in names.items():
+            os.environ.setdefault(name, last[norm])
 
 def _dsn(dbname: str) -> str:
     user = os.environ.get("PG_USER", "postgres")

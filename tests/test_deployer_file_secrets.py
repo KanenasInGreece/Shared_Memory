@@ -73,6 +73,7 @@ def _isolated_secure_env_state(monkeypatch):
     monkeypatch.delenv("SECURE_ENV_FILE", raising=False)
     monkeypatch.setattr(secure_env, "_secrets", {})
     monkeypatch.setattr(secure_env, "_dynamic_secret_names", set())
+    monkeypatch.setattr(secure_env, "_unexported_names", set())
     monkeypatch.setattr(secure_env, "_advised_exec_env_names", set())
     monkeypatch.setattr(secure_env, "_advised_ignored_file_pointer_names", set())
     yield
@@ -472,7 +473,8 @@ def test_control_character_refuses_the_secret_and_names_the_file(
     # bytes — the two diverge on any multi-byte UTF-8 — so it must be
     # labelled as a character offset, not left to read as a file position.
     assert f"character offset {expect_offset}" in err
-    assert "printf '%s'" in err               # ...and the recipe
+    assert "keep the key on one line with no control characters" in err
+    assert "printf" not in err                # no command that would overwrite the file
     # No secret content, ever — not the whole value, not any fragment of it.
     assert "sk-test" not in err
     assert "sk-" not in err

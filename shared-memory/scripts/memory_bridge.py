@@ -37,7 +37,7 @@ from typing import Any
 
 import httpx
 
-VERSION = "1.2.21"
+VERSION = "1.2.22"
 # API_VERSION is the wire contract; bump only when shape, auth, routes, or a monitor
 # contract change breaks older clients. v6: entries carry text, text_is, full_record.
 API_VERSION = 7
@@ -117,6 +117,7 @@ def _is_client_secret_key(name: str) -> bool:
 def _read_env_file(path: str) -> None:
     """Parse one skill `.env` with the gateway's rules: a value runs to the end of its line, an inline hash stays in the value, and an unbalanced quote does not swallow the next line."""
     global _AGENT_TOKEN_FROM_FILE
+    pairs = []
     try:
         # utf-8-sig, matching mcp/vector-skill.py: a BOM would stick to the first key, and later
         # normalisation must not be the only catch.
@@ -132,18 +133,25 @@ def _read_env_file(path: str) -> None:
                 _v = _strip_balanced_quotes(_v.strip())
                 if not _k:
                     continue
-                # One normalised form classifies the key, and the stored name keeps the caller's casing.
-                _k_norm = _client_key_norm(_k)
-                if _k_norm == "AGENT_TOKEN":
-                    if not _AGENT_TOKEN_FROM_FILE:
-                        _AGENT_TOKEN_FROM_FILE = _v
-                    continue
-                if _is_client_secret_key(_k_norm):
-                    continue
-                if _k not in os.environ:   # first definition wins
-                    os.environ[_k] = _v
+                pairs.append((_k, _v))
     except OSError:
         pass
+    # A repeated key takes its last line. An exported value, or an earlier file, still wins.
+    last = {_client_key_norm(_k): _v for _k, _v in pairs}
+    token = last.pop("AGENT_TOKEN", None)
+    if token is not None and not _AGENT_TOKEN_FROM_FILE:
+        _AGENT_TOKEN_FROM_FILE = token
+    # One normalised form classifies the key, and the stored name keeps the caller's casing.
+    names = {}
+    for _k, _ in pairs:
+        _k_norm = _client_key_norm(_k)
+        # Two casings of one key are set once, under the upper-case name.
+        names[_k_norm] = _k if names.get(_k_norm, _k) == _k else _k_norm
+    for _k_norm, _k in names.items():
+        if _k_norm == "AGENT_TOKEN" or _is_client_secret_key(_k_norm):
+            continue
+        if _k not in os.environ:
+            os.environ[_k] = last[_k_norm]
 
 
 for _env in _ENV_CANDIDATES:

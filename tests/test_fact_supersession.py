@@ -15,6 +15,7 @@ Covers:
 from tests.save_mocks import save_fetchrow
 
 import importlib.util
+import asyncio
 import json
 import os
 import sys
@@ -150,9 +151,12 @@ async def test_supersede_bare_retract_flags_writes_outbox_and_purges():
         {"superseded": False},
     ])
     conn.fetch = AsyncMock(return_value=[(101,)])  # one orphan fact row purged
+    woken = asyncio.Event()
+    c._outbox_waiters = {5: {woken}}
     with patch.object(c, "_thread_grounds", new=AsyncMock(return_value=[])):
         resp = await c.handle_supersede(_make_request({"pg_id": 5}))
     assert resp.status == 200
+    assert woken.is_set(), "the purge removed the row a save may be waiting on"
     body = json.loads(resp.text)
     assert body["superseded"] == 5
     assert body["superseded_by"] is None

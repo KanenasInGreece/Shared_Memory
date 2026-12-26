@@ -14,7 +14,7 @@ script and this document disagree, this document wins and the script is the defe
 # ~/.codex/skills/shared-memory/.env, or ~/.gemini/skills/shared-memory/.env
 # for that agent's own skill directory.
 AGENT_ENV=${AGENT_ENV:-$HOME/.claude/skills/shared-memory/.env}
-AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' "$AGENT_ENV" | head -1); export AGENT_TOKEN
+AGENT_TOKEN=$(python3 shared-memory/scripts/read_env_key.py "$AGENT_ENV" AGENT_TOKEN); export AGENT_TOKEN
 bash shared-memory/scripts/postflight.sh
 ```
 

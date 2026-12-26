@@ -18,6 +18,7 @@ them by default). Writes shared-memory/migrations/schema_init.sql.
 """
 
 import os
+import re
 import sys
 import textwrap
 from pathlib import Path
@@ -39,17 +40,26 @@ def _load_env() -> None:
     env_path = next((p for p in candidates if p.exists()), None)
     if env_path is None:
         return
+    pairs = []
     for line in env_path.read_text().splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, val = line.partition("=")
-        key = key.strip()
+        key = re.sub(r"^export\s+", "", key.strip(), flags=re.IGNORECASE)
         if not key:
             # A banner line ("=== ... ===") has no key; setdefault("", ...)
             # raises OSError. Skip it, as secure_env.py does.
             continue
-        os.environ.setdefault(key, val.strip())
+        pairs.append((key, val.strip()))
+    # A repeated key takes its last line. The exported environment still wins.
+    last = {key.upper(): val for key, val in pairs}
+    names = {}
+    for key, _ in pairs:
+        # Two casings of one key are set once, under the upper-case name.
+        names[key.upper()] = key if names.get(key.upper(), key) == key else key.upper()
+    for norm, name in names.items():
+        os.environ.setdefault(name, last[norm])
 
 
 def _pg_conn() -> str:

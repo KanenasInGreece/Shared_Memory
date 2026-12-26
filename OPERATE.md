@@ -7,7 +7,7 @@ Install, update, and uninstall. Coding this repository is [`AGENTS.md`](AGENTS.m
 - Never call `:8070` or `:8071`. Embed and rerank traffic goes through the gateway on `:8888`.
 - Ask before `bootstrap_tokens.sh --force`, `shared-memory/ops/restore.sh`, or deleting data dirs.
 - `--reveal` prints a live token. It is operator-only, in the operator's terminal, never through an agent.
-- Do not `cat`, `grep`, or `.` a `.env`, and do not print a token. Phase 9 may `sed` `AGENT_TOKEN` into the environment for `postflight.sh`. That is the allowed read.
+- Do not `cat`, `grep`, or `.` a `.env`, and do not print a token. Phase 9 may read `AGENT_TOKEN` with `read_env_key.py` into the environment for `postflight.sh`. That is the allowed read.
 - Drive `bash shared-memory/scripts/install_framework.sh`. Do not mirror it. Never generate the two database passwords (fact:1499). On a first install the two password answers are empty so the script generates them internally. If `shared-memory/.env` already exists, do not pipe those empty answers: the overwrite path re-prompts, the empty line shifts every later answer, and both stores can lock.
 - Do not run `merge_release.sh` unless the operator asked for a release.
 
@@ -184,11 +184,11 @@ Ask first. Copy the block from the installed skill's `CONSTITUTION_SNIPPET.md`, 
 
 ### Phase 9 — Prove the install
 
-`bash shared-memory/scripts/postflight.sh` exits 0 iff assertions **A1–A5 and A9** pass. A8 reports and does not decide. A8 reads the last daemon chat this process forwarded. It warns, and does not fail the run, when none is recorded or that status is not 2xx. A down reasoning backend does not skip A8. Exit 0 does not mean a completion was posted. Do not `cat`, `grep`, or source the skill `.env`. This `sed` is the allowed read. Do not print the token.
+`bash shared-memory/scripts/postflight.sh` exits 0 iff assertions **A1–A5 and A9** pass. A8 reports and does not decide. A8 reads the last daemon chat this process forwarded. It warns, and does not fail the run, when none is recorded or that status is not 2xx. A down reasoning backend does not skip A8. Exit 0 does not mean a completion was posted. Do not `cat`, `grep`, or source the skill `.env`. The `read_env_key.py` line below is the allowed read. Do not print the token.
 
 ```bash
 AGENT_ENV=${AGENT_ENV:-$HOME/.claude/skills/shared-memory/.env}
-AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' "$AGENT_ENV" | head -1); export AGENT_TOKEN
+AGENT_TOKEN=$(python3 shared-memory/scripts/read_env_key.py "$AGENT_ENV" AGENT_TOKEN); export AGENT_TOKEN
 bash shared-memory/scripts/postflight.sh
 ```
 
@@ -222,7 +222,7 @@ A client that is not a framework daemon gets 403 `framework_only` on `POST /v1/c
 
 ```bash
 AGENT_ENV=${AGENT_ENV:-$HOME/.claude/skills/shared-memory/.env}
-AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' "$AGENT_ENV" | head -1); export AGENT_TOKEN
+AGENT_TOKEN=$(python3 shared-memory/scripts/read_env_key.py "$AGENT_ENV" AGENT_TOKEN); export AGENT_TOKEN
 bash shared-memory/scripts/update_framework.sh --dry-run
 bash shared-memory/scripts/update_framework.sh
 ```
@@ -231,7 +231,7 @@ bash shared-memory/scripts/update_framework.sh
 
 ```bash
 AGENT_ENV=${AGENT_ENV:-$HOME/.claude/skills/shared-memory/.env}
-AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' "$AGENT_ENV" | head -1); export AGENT_TOKEN
+AGENT_TOKEN=$(python3 shared-memory/scripts/read_env_key.py "$AGENT_ENV" AGENT_TOKEN); export AGENT_TOKEN
 bash shared-memory/scripts/update_framework.sh --from-restore
 ```
 
