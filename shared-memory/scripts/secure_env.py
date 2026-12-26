@@ -352,14 +352,17 @@ _UNPARSED = object()
 
 
 def read_env_file(env_path: "Path | None") -> "dict[str, str]":
-    """Pairs from one env file, last line wins. Does not write os.environ or the secret store.
+    """Pairs from one env file; a repeated key, in any casing, carries its last line's value.
+    Does not write os.environ or the secret store.
 
     `export` and quotes must be stripped as load_split_env strips them.
     """
     if env_path is None or not env_path.is_file():
         return {}
-    return {key: _strip_balanced_quotes(value.strip())
-            for _, key, value in _env_lines(env_path.read_text())}
+    pairs = [(key, _strip_balanced_quotes(value.strip()))
+             for _, key, value in _env_lines(env_path.read_text())]
+    last = {_normalize_key(key): value for key, value in pairs}
+    return {key: last[_normalize_key(key)] for key, _ in pairs}
 
 
 _TEMPLATE_KEY = re.compile(r"\s*#?\s*(?:export\s+)?([A-Z][A-Z0-9_]*)=")
@@ -404,8 +407,10 @@ def _repeated_key_notes(env_path: "Path | None") -> "list[str]":
             continue
         stem = name[: -len("_FILE")] if name.endswith("_FILE") else name
         shown = name if name in known or stem in KNOWN_SECRET_NAMES else f"the key on lines {', '.join(numbers)}"
-        notes.append(f"NOTE: {shown} is set more than once in {env_path}; "
-                     "the gateway does not treat repeated lines consistently — keep one line.")
+        notes.append(f"NOTE: {shown} is set more than once in {env_path}. "
+                     "Repeated lines are not supported. "
+                     f"Line {numbers[-1]} is the one read from this file. "
+                     "Merge them into one line.")
     return notes
 
 
@@ -909,7 +914,7 @@ def load_split_env() -> None:
                 )
             raw_pairs.append((key, unquoted_val))
 
-    # One spelling per key, last line wins. Otherwise two casings race a set's iteration order.
+    # One value per key, from its last line. Otherwise two casings race a set's iteration order.
     file_values: dict[str, str] = {}
     for key, val in raw_pairs:
         file_values[_normalize_key(key)] = val
@@ -919,9 +924,9 @@ def load_split_env() -> None:
     _dynamic_secret_names.update(_token_env_names(llm_json))
 
     # Config keeps the operator's spelling in os.environ. Secrets skip this path entirely.
-    for key, val in raw_pairs:
+    for key, _ in raw_pairs:
         if not is_secret_key(key) and _normalize_key(key) not in _unexported_names:
-            os.environ.setdefault(key, val)
+            os.environ.setdefault(key, file_values[_normalize_key(key)])
 
     # Includes names that exist only as a _FILE pointer or a credentials-directory entry. Without those, a present file resolved to None.
     candidate_secret_keys = (

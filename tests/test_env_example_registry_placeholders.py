@@ -68,6 +68,7 @@ def _agent_tokens_for(tmp_path, content: str, monkeypatch) -> dict:
     monkeypatch.delenv("AGENT_TOKENS", raising=False)  # no operator export shadowing it
     monkeypatch.setattr(secure_env, "_secrets", {})
     monkeypatch.setattr(secure_env, "_dynamic_secret_names", set())
+    monkeypatch.setattr(secure_env, "_unexported_names", set())
 
     secure_env.load_split_env()
     return coordinator._load_agent_tokens()

@@ -124,7 +124,6 @@ def test_r1_waiter_proceeds_and_leaves_the_counter(monkeypatch):
     monkeypatch.setenv("LLM_BACKENDS_JSON", json.dumps([
         {"url": "http://a:5000", "max_inflight": 1, "private_ok": True, "n_ctx": 8192, "max_output_tokens": 2048},
     ]))
-    monkeypatch.setenv("LLM_MAX_INFLIGHT_POLL_S", "0.01")
     g = _fresh(monkeypatch)
     g._llm_inflight["http://a:5000"] = 1
     before = g._routing_backend_at_capacity_count
@@ -158,7 +157,7 @@ def test_r1_waiter_proceeds_and_leaves_the_counter(monkeypatch):
 
     async def _free():
         await asyncio.sleep(0.03)
-        g._llm_inflight["http://a:5000"] = 0
+        g._release_llm_slot("http://a:5000", 0.0, False, record=False)
 
     async def _run():
         task = asyncio.create_task(_free())
@@ -245,7 +244,6 @@ def test_r4_waiter_gets_the_slot_when_it_frees(monkeypatch):
     monkeypatch.setenv("LLM_BACKENDS_JSON", json.dumps([
         {"url": "http://a:5000", "max_inflight": 1, "private_ok": True, "n_ctx": 8192, "max_output_tokens": 2048},
     ]))
-    monkeypatch.setenv("LLM_MAX_INFLIGHT_POLL_S", "0.01")
     g = _fresh(monkeypatch)
     g._llm_inflight["http://a:5000"] = 1
 
@@ -284,7 +282,7 @@ def test_r4_waiter_gets_the_slot_when_it_frees(monkeypatch):
     async def _free():
         await asyncio.sleep(0.03)
         assert g._llm_inflight["http://a:5000"] == 1
-        g._llm_inflight["http://a:5000"] = 0
+        g._release_llm_slot("http://a:5000", 0.0, False, record=False)
 
     async def _run():
         task = asyncio.create_task(_free())
@@ -303,7 +301,6 @@ def test_r4_waiter_count_released_after_wait(monkeypatch):
     monkeypatch.setenv("LLM_BACKENDS_JSON", json.dumps([
         {"url": "http://a:5000", "max_inflight": 1, "private_ok": True, "n_ctx": 8192, "max_output_tokens": 2048},
     ]))
-    monkeypatch.setenv("LLM_MAX_INFLIGHT_POLL_S", "0.01")
     g = _fresh(monkeypatch)
     g._llm_inflight["http://a:5000"] = 1
 
@@ -334,7 +331,7 @@ def test_r4_waiter_count_released_after_wait(monkeypatch):
 
     async def _free():
         await asyncio.sleep(0.03)
-        g._llm_inflight["http://a:5000"] = 0
+        g._release_llm_slot("http://a:5000", 0.0, False, record=False)
 
     async def _run():
         task = asyncio.create_task(_free())
@@ -460,11 +457,4 @@ def test_r6_unset_env_keeps_exactly_the_two_daemons(monkeypatch):
 
 
 # ── Folded Optionals ────────────────────────────────────────────────────────
-
-def test_opt_poll_interval_floor(monkeypatch):
-    monkeypatch.setenv("LLM_MAX_INFLIGHT_POLL_S", "0")
-    g = _fresh(monkeypatch)
-    assert g.LLM_MAX_INFLIGHT_POLL_S == 0.05
-
-
 

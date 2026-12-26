@@ -41,9 +41,8 @@ die() { red "✗ $*"; exit 1; }
 load_env() {
   local f="$1" line key val
   [[ -f "$f" ]] || return 0
+  # awk first: a repeated key, in any casing or behind `export`, takes its last line's value.
   while IFS= read -r line || [[ -n "$line" ]]; do
-    line="${line%$'\r'}"
-    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
     [[ "$line" == *=* ]] || continue
     key="${line%%=*}"; val="${line#*=}"
     key="${key#"${key%%[![:space:]]*}"}"; key="${key%"${key##*[![:space:]]}"}"
@@ -51,7 +50,18 @@ load_env() {
     [[ -n "${!key+x}" ]] && continue                       # already in env → keep it
     [[ "$val" =~ ^\".*\"$ || "$val" =~ ^\'.*\'$ ]] && val="${val:1:${#val}-2}"
     export "$key=$val"
-  done < "$f"
+  done < <(awk '
+    { sub(/\r$/, "") }
+    /^[[:space:]]*(#|$)/ || !/=/ { next }
+    {
+      key = substr($0, 1, index($0, "=") - 1)
+      sub(/^[[:space:]]+/, "", key); sub(/[[:space:]]+$/, "", key)
+      if (tolower(key) ~ /^export[[:space:]]/) { key = substr(key, 7); sub(/^[[:space:]]+/, "", key) }
+      if (!(key in seen)) { seen[key] = 1; order[++n] = key }
+      last[toupper(key)] = substr($0, index($0, "=") + 1)
+    }
+    END { for (i = 1; i <= n; i++) print order[i] "=" last[toupper(order[i])] }
+  ' "$f")
 }
 
 # ── Config (private .env first, then env, then defaults) ─────────────────────

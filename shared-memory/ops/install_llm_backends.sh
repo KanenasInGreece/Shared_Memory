@@ -49,6 +49,11 @@ yesno()        { local v; read -r -p "$1 [y/N]: " v; [[ "$v" =~ ^[Yy]$ ]]; }
 # >>> BACKEND_ACCESS
 # Stays inside the marker so the extracted test block can call build_backend_entry on its own.
 # A defined backend with no n_ctx stops the gateway. Query the URL; if it does not say, ask the operator. Never guess.
+# A repeated key takes its last line.
+_last_env_line() {
+    grep -iE "^[[:space:]]*(export[[:space:]]+)?$2=" "$1" 2>/dev/null | tail -n1
+}
+
 # A provider key goes to curl on stdin (-K -), never on the argument list.
 _probe_url() {
     local target="$1" token_env="$2"
@@ -102,8 +107,8 @@ _ask_positive_int() {
 build_backend_entry() {
     local url="$1" model="$2" token_env="$3" env_file="$4"
     local n_ctx="" max_out="" advertised="" answer=""
-    if [[ -n "$token_env" ]] && ! grep -qE '^[[:space:]]*AGENT_TOKENS=[^[:space:]]' "$env_file" 2>/dev/null \
-        && ! grep -qE '^[[:space:]]*ALLOW_UNAUTHENTICATED_PROVIDER_KEYS=(1|true|yes|on)' "$env_file" 2>/dev/null; then
+    if [[ -n "$token_env" ]] && ! _last_env_line "$env_file" AGENT_TOKENS | grep -qE '=[^[:space:]]' \
+        && ! _last_env_line "$env_file" ALLOW_UNAUTHENTICATED_PROVIDER_KEYS | grep -qE '=(1|true|yes|on)'; then
         echo "  ⚠ AGENT_TOKENS is not set in $env_file. A provider key with auth off refuses" >&2
         echo "    startup unless ALLOW_UNAUTHENTICATED_PROVIDER_KEYS=1 is set. The chat route" >&2
         echo "    still admits only a spawned daemon." >&2
@@ -263,7 +268,7 @@ echo "  (or: bash shared-memory/ops/install_service.sh, if it isn't installed as
 
 # The S-05 warning is reprinted last. The restart line just above will fail, and the earlier warning has scrolled away.
 if echo "$json_array" | jq -e 'any(.[]; has("token_env"))' >/dev/null 2>&1; then
-    if ! grep -qE '^[[:space:]]*AGENT_TOKENS=[^[:space:]]' "$ENV_FILE" 2>/dev/null; then
+    if ! _last_env_line "$ENV_FILE" AGENT_TOKENS | grep -qE '=[^[:space:]]'; then
         echo
         red "⚠ AGENT_TOKENS is still not set — the 'systemctl --user restart' above will"
         red "  FAIL (S-05: the gateway refuses to start with a credentialed backend"

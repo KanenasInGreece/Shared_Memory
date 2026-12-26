@@ -1036,11 +1036,10 @@ def test_a_repeated_key_is_noted_without_values_or_unknown_names(tmp_path, mode)
     }, tmp_path=tmp_path, env_unset=("PG_PASSWORD", "LLM_BACKENDS_JSON"))
     text = proc.stdout + proc.stderr
     assert proc.returncode == 0, text
-    tail = (f"is set more than once in {env_file}; the gateway does not treat repeated lines "
-            "consistently — keep one line.")
+    head = f"is set more than once in {env_file}. Repeated lines are not supported."
     assert ("Effective configuration:" if mode else "none — the gateway would boot") in proc.stdout
-    assert f"NOTE: PG_PASSWORD {tail}" in proc.stdout
-    assert f"NOTE: the key on lines 3, 4 {tail}" in proc.stdout
+    assert f"NOTE: PG_PASSWORD {head} Line 2 is the one read from this file." in proc.stdout
+    assert f"NOTE: the key on lines 3, 4 {head} Line 4 is the one read from this file." in proc.stdout
     assert "marker-" not in text
     assert "zq9fragment" not in text.lower()
 

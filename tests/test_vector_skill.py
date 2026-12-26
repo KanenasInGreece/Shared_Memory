@@ -975,7 +975,7 @@ def test_is_client_secret_key_normalises_a_raw_lowercase_key(tmp_path):
 
 
 def test_manual_env_parser_never_overrides_real_env(tmp_path, monkeypatch):
-    """setdefault/first-definition-wins semantics, same as migrations/apply.py:
+    """Exported-value-wins semantics, same as migrations/apply.py:
     an externally-set variable wins over the file value. Probe key renamed
     PROBE_ONLY_KEY -> PROBE_ONLY_VALUE for the same reason as the test above —
     "_KEY" is now secret-shaped and would be skipped, making the precedence

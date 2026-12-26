@@ -74,6 +74,7 @@ def _isolated_secure_env_state(monkeypatch):
     monkeypatch.delenv("SECURE_ENV_FILE", raising=False)
     monkeypatch.setattr(secure_env, "_secrets", {})
     monkeypatch.setattr(secure_env, "_dynamic_secret_names", set())
+    monkeypatch.setattr(secure_env, "_unexported_names", set())
     monkeypatch.setattr(secure_env, "_advised_exec_env_names", set())
     monkeypatch.setattr(secure_env, "_advised_ignored_file_pointer_names", set())
     monkeypatch.setattr(secure_env, "_llm_backends_json_parse_failed", False)
@@ -484,6 +485,7 @@ def test_token_env_names_normalises_before_storing(monkeypatch):
     _dynamic_secret_names regardless of the case is_secret_key() is later
     asked about -- both sides of the ADV1-3 inversion fixed together."""
     monkeypatch.setattr(secure_env, "_dynamic_secret_names", set())
+    monkeypatch.setattr(secure_env, "_unexported_names", set())
     raw = json.dumps([{"url": "https://x", "token_env": "openrouter_cred", "n_ctx": 8192, "max_output_tokens": 2048}])
     names = secure_env._token_env_names(raw)
     assert names == {"OPENROUTER_CRED"}

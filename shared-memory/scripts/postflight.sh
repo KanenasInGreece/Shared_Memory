@@ -10,7 +10,7 @@
 #
 # Read AGENT_TOKEN from a minted agent's skill .env. Never `. file` (that executes it) and never cat or grep it (fact:1499):
 #   AGENT_ENV=${AGENT_ENV:-$HOME/.claude/skills/shared-memory/.env}
-#   AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' "$AGENT_ENV" | head -1); export AGENT_TOKEN
+#   AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' "$AGENT_ENV" | tail -n1); export AGENT_TOKEN
 #   bash shared-memory/scripts/postflight.sh
 
 set -uo pipefail   # not -e: we run every assertion and summarise, never abort early

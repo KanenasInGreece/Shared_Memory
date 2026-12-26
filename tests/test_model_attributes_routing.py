@@ -916,7 +916,6 @@ def test_i8_sole_eligible_backend_at_cap_frees_up_during_wait(monkeypatch):
     ]))
     g = _fresh(monkeypatch)
     g._llm_inflight["http://a:5000"] = 1
-    g.LLM_MAX_INFLIGHT_POLL_S = 0.01
 
     class _Ok:
         status = 200
@@ -947,7 +946,7 @@ def test_i8_sole_eligible_backend_at_cap_frees_up_during_wait(monkeypatch):
 
     async def _free_it_shortly():
         await asyncio.sleep(0.03)
-        g._llm_inflight["http://a:5000"] = 0
+        g._release_llm_slot("http://a:5000", 0.0, False, record=False)
 
     session = _Sess()
     proxy = g.AsyncHiveMindProxy()
@@ -972,7 +971,6 @@ def test_i8b_waiter_gets_the_slot_when_it_frees(monkeypatch):
     ]))
     g = _fresh(monkeypatch)
     g._llm_inflight["http://a:5000"] = 1
-    g.LLM_MAX_INFLIGHT_POLL_S = 0.01
 
     class _Ok:
         status = 200
@@ -1002,7 +1000,7 @@ def test_i8b_waiter_gets_the_slot_when_it_frees(monkeypatch):
     async def _free():
         await asyncio.sleep(0.03)
         assert g._llm_inflight["http://a:5000"] == 1
-        g._llm_inflight["http://a:5000"] = 0
+        g._release_llm_slot("http://a:5000", 0.0, False, record=False)
 
     async def _run():
         task = asyncio.create_task(_free())

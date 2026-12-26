@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from tests.save_mocks import save_fetchrow
 
+import asyncio
 import hashlib
 import json
 import os
@@ -334,71 +335,73 @@ def test_already_queued_excludes_failed_on_all_three_scripts():
 
 # ── F-PG-006 wait: graph-present statuses, fast-worker, type filter ──────────
 
-def _patch_wait_clock(c, now):
-    loop = MagicMock()
-    loop.time = lambda: now["t"]
-
-    async def fake_sleep(dt):
-        now["t"] += dt
-
-    return (
-        patch.object(co.asyncio, "get_running_loop", return_value=loop),
-        patch.object(co.asyncio, "sleep", fake_sleep),
-    )
+async def _parked_wait(c, pg_id=9):
+    """Start a wait and let it reach its event."""
+    task = asyncio.create_task(c._wait_for_outbox(pg_id))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    return task
 
 
 @pytest.mark.asyncio
 async def test_wait_treats_rem_reviewed_and_consolidated_as_success():
     """F-PG-006. MUTATION: restore `status == "applied"` only → rem_reviewed fails."""
     c, conn, _ = _coord_outbox()
-    conn.fetchrow = AsyncMock(return_value={"status": "rem_reviewed"})
-    now = {"t": 0.0}
-    p_loop, p_sleep = _patch_wait_clock(c, now)
-    with p_loop, p_sleep:
-        assert await c._wait_for_outbox(9) == "applied"
-    conn.fetchrow = AsyncMock(return_value={"status": "consolidated"})
-    now["t"] = 0.0
-    p_loop, p_sleep = _patch_wait_clock(c, now)
-    with p_loop, p_sleep:
-        assert await c._wait_for_outbox(9) == "applied"
+    for status in ("rem_reviewed", "consolidated"):
+        conn.fetchrow = AsyncMock(return_value={"status": status})
+        assert await asyncio.wait_for(c._wait_for_outbox(9), 1) == "applied"
 
 
 @pytest.mark.asyncio
-async def test_wait_applied_then_rem_reviewed_is_success():
+async def test_wait_wakes_when_the_row_finishes_and_keeps_waiting_on_a_retry():
+    """A wake for a row back at pending is not the end. MUTATION: return on any wake → dies."""
     c, conn, _ = _coord_outbox()
-    conn.fetchrow = AsyncMock(side_effect=[
-        {"status": "applied"}, {"status": "rem_reviewed"}])
-    now = {"t": 0.0}
-    p_loop, p_sleep = _patch_wait_clock(c, now)
-    with p_loop, p_sleep:
-        assert await c._wait_for_outbox(9) == "applied"
+    conn.fetchrow = AsyncMock(return_value={"status": "pending"})
+    task = await _parked_wait(c)
+    c._wake_outbox_waiters(9)
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert not task.done()
+    assert conn.fetchrow.await_count == 2
+    conn.fetchrow.return_value = {"status": "applied"}
+    c._wake_outbox_waiters(9)
+    assert await asyncio.wait_for(task, 1) == "applied"
+    assert c._outbox_waiters == {}
 
 
 @pytest.mark.asyncio
-async def test_wait_vanish_after_observed_row_is_success():
+async def test_wait_does_not_miss_a_finish_between_read_and_wait():
+    """MUTATION: register the waiter after the first read → this times out."""
     c, conn, _ = _coord_outbox()
-    conn.fetchrow = AsyncMock(side_effect=[{"status": "applied"}, None])
-    now = {"t": 0.0}
-    p_loop, p_sleep = _patch_wait_clock(c, now)
-    with p_loop, p_sleep:
-        assert await c._wait_for_outbox(9) == "applied"
+    reads = []
+
+    async def fetchrow(sql, *args):
+        reads.append(1)
+        if len(reads) == 1:
+            c._wake_outbox_waiters(9)
+            return {"status": "pending"}
+        return {"status": "applied"}
+
+    conn.fetchrow = AsyncMock(side_effect=fetchrow)
+    assert await asyncio.wait_for(c._wait_for_outbox(9), 1) == "applied"
+
+
+@pytest.mark.asyncio
+async def test_wait_vanished_row_is_success():
+    c, conn, _ = _coord_outbox()
     conn.fetchrow = AsyncMock(side_effect=[{"status": "pending"}, None])
-    now["t"] = 0.0
-    p_loop, p_sleep = _patch_wait_clock(c, now)
-    with p_loop, p_sleep:
-        assert await c._wait_for_outbox(9) == "applied"
+    task = await _parked_wait(c)
+    c._wake_outbox_waiters(9)
+    assert await asyncio.wait_for(task, 1) == "applied"
 
 
 @pytest.mark.asyncio
-async def test_wait_first_poll_empty_is_fast_worker_success():
+async def test_wait_first_read_empty_is_fast_worker_success():
     """F-PG-006 ADV. MUTATION: 'never seen stays timeout' → this dies."""
     c, conn, _ = _coord_outbox()
     conn.fetchrow = AsyncMock(return_value=None)
-    now = {"t": 0.0}
-    p_loop, p_sleep = _patch_wait_clock(c, now)
-    with p_loop, p_sleep:
-        assert await c._wait_for_outbox(9) == "applied"
-    assert now["t"] == 0.0
+    assert await asyncio.wait_for(c._wait_for_outbox(9), 1) == "applied"
+    assert conn.fetchrow.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -414,21 +417,59 @@ async def test_wait_ignores_pending_oneshot_when_dream_cycle_row_applied():
         return {"status": "applied"}
 
     conn.fetchrow = AsyncMock(side_effect=fetchrow)
-    now = {"t": 0.0}
-    p_loop, p_sleep = _patch_wait_clock(c, now)
-    with p_loop, p_sleep:
-        assert await c._wait_for_outbox(9) == "applied"
+    assert await asyncio.wait_for(c._wait_for_outbox(9), 1) == "applied"
 
 
 @pytest.mark.asyncio
-async def test_wait_failed_returns_false_without_spinning():
+async def test_wait_failed_returns_at_once():
     c, conn, _ = _coord_outbox()
     conn.fetchrow = AsyncMock(return_value={"status": "failed"})
-    now = {"t": 0.0}
-    p_loop, p_sleep = _patch_wait_clock(c, now)
-    with p_loop, p_sleep:
-        assert await c._wait_for_outbox(9) == "failed"
-    assert now["t"] == 0.0
+    assert await asyncio.wait_for(c._wait_for_outbox(9), 1) == "failed"
+    assert conn.fetchrow.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_wait_deadline_reads_once_more_then_answers(monkeypatch):
+    """Another process can finish the row without a wake."""
+    monkeypatch.setattr(co, "CONSISTENCY_TIMEOUT", 0.05)
+    c, conn, _ = _coord_outbox()
+    conn.fetchrow = AsyncMock(side_effect=[{"status": "pending"}, {"status": "consolidated"}])
+    assert await c._wait_for_outbox(9) == "applied"
+    conn.fetchrow = AsyncMock(return_value={"status": "pending"})
+    assert await c._wait_for_outbox(9) == "timeout"
+    assert conn.fetchrow.await_count == 2
+    assert c._outbox_waiters == {}
+
+
+@pytest.mark.asyncio
+async def test_two_waiters_on_one_record_and_a_cancelled_one():
+    c, conn, _ = _coord_outbox()
+    conn.fetchrow = AsyncMock(return_value={"status": "pending"})
+    gone = await _parked_wait(c)
+    first = await _parked_wait(c)
+    second = await _parked_wait(c)
+    gone.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await gone
+    assert len(c._outbox_waiters[9]) == 2
+    conn.fetchrow.return_value = {"status": "applied"}
+    c._wake_outbox_waiters(9)
+    assert await asyncio.wait_for(asyncio.gather(first, second), 1) == ["applied", "applied"]
+    assert c._outbox_waiters == {}
+
+
+@pytest.mark.asyncio
+async def test_an_apply_wakes_the_waiter_for_applied_and_failed():
+    """MUTATION: drop the wake in _apply_outbox_row → both waits hang."""
+    c, conn, _ = _coord_outbox()
+    for params, final in ((
+            {"type": "supersede", "old_pg_id": 9, "new_pg_id": None}, "applied"),
+            ({"type": "no_such_type"}, "failed")):
+        conn.fetchrow = AsyncMock(return_value={"status": "pending"})
+        task = await _parked_wait(c)
+        conn.fetchrow.return_value = {"status": final}
+        await c._apply_outbox_row(1, 9, params, 0)
+        assert await asyncio.wait_for(task, 1) == final
 
 
 @pytest.mark.asyncio

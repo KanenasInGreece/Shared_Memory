@@ -4111,6 +4111,8 @@ class MemoryCoordinator:
         self._neo4j: Any = None
         self._locks = BoundedKeyedLocks(LOCKS_MAX_SIZE)
         self._outbox_task: asyncio.Task | None = None
+        # pg_id -> one event per save waiting for its graph write.
+        self._outbox_waiters: dict[int, set[asyncio.Event]] = {}
         # decision:1584/fact:1583: whether iterative_scan applies. Probed in start() before the pool exists; None until that probe runs.
         self.pgvector_version: str | None = None
         self.hnsw_iterative_scan: bool = False
@@ -4851,6 +4853,9 @@ class MemoryCoordinator:
                     "outbox: failed to update retry status for outbox_id=%d (pg_id=%d): %s",
                     outbox_id, pg_id, update_exc,
                 )
+        finally:
+            # Every way an apply ends passes here, after its status write has committed.
+            self._wake_outbox_waiters(pg_id)
 
     async def _fail_outbox_immediately(self, outbox_id: int, conn=None) -> None:
         """Mark failed without bumping retries — a type error will never succeed."""
@@ -5660,32 +5665,54 @@ class MemoryCoordinator:
             ONT.domain_of, pg_id, written, outbox_id,
         )
 
-    async def _wait_for_outbox(self, pg_id: int) -> str:
-        """Poll the dream-cycle outbox row. Returns applied, failed, or timeout.
+    def _wake_outbox_waiters(self, pg_id: int) -> None:
+        """A dream-cycle row for pg_id may have finished. The waiter reads the status itself."""
+        for woken in getattr(self, "_outbox_waiters", {}).get(pg_id, ()):
+            woken.set()
+
+    async def _outbox_status(self, pg_id: int) -> "str | None":
+        """applied or failed for the dream-cycle outbox row, None while it is unfinished.
 
         applied covers rem_reviewed, consolidated, and a row that is already gone.
         """
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + CONSISTENCY_TIMEOUT
-        while loop.time() < deadline:
-            async with self._acquire() as conn:
-                row = await conn.fetchrow(
-                    "SELECT status FROM neo4j_outbox WHERE pg_id=$1"
-                    f" AND {_DREAM_CYCLE_OUTBOX_TYPE}"
-                    " ORDER BY id DESC LIMIT 1",
-                    pg_id,
-                )
-            if row is None:
-                # Fast worker: applied (and NREM-deleted) before the first poll,
-                # or vanished after we had seen the dream-cycle row.
-                return "applied"
-            status = row["status"]
-            if status in _OUTBOX_GRAPH_PRESENT:
-                return "applied"
-            if status == "failed":
-                return "failed"
-            await asyncio.sleep(0.25)
-        return "timeout"
+        async with self._acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT status FROM neo4j_outbox WHERE pg_id=$1"
+                f" AND {_DREAM_CYCLE_OUTBOX_TYPE}"
+                " ORDER BY id DESC LIMIT 1",
+                pg_id,
+            )
+        if row is None:
+            # Fast worker: applied (and NREM-deleted) before the first read,
+            # or vanished after we had seen the dream-cycle row.
+            return "applied"
+        status = row["status"]
+        if status in _OUTBOX_GRAPH_PRESENT:
+            return "applied"
+        return "failed" if status == "failed" else None
+
+    async def _wait_for_outbox(self, pg_id: int) -> str:
+        """Wait for the dream-cycle outbox row. Returns applied, failed, or timeout."""
+        woken = asyncio.Event()
+        waiters = self._outbox_waiters.setdefault(pg_id, set())
+        # Registered before the first read, so a row finished between read and wait is not missed.
+        waiters.add(woken)
+        try:
+            try:
+                async with asyncio.timeout(CONSISTENCY_TIMEOUT):
+                    while True:
+                        woken.clear()
+                        status = await self._outbox_status(pg_id)
+                        if status:
+                            return status
+                        await woken.wait()
+            except TimeoutError:
+                # Another process can change the row without waking us.
+                return await self._outbox_status(pg_id) or "timeout"
+        finally:
+            waiters.discard(woken)
+            if not waiters:
+                self._outbox_waiters.pop(pg_id, None)
 
     # ── POST /memory/save ─────────────────────────────────────────────────────
 
@@ -8480,6 +8507,7 @@ class MemoryCoordinator:
                     status=409,
                 )
             if purged:
+                self._wake_outbox_waiters(pg_id)
                 log.info(
                     "Supersede: purged %d outbox row(s) for retracted fact %d "
                     "(no live successor to ride with).", purged, pg_id,

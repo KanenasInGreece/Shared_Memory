@@ -159,6 +159,7 @@ def _load_env_manually(path: str) -> None:
     dependency can never make the loader silently no-op.
     """
     global _AGENT_TOKEN_FROM_FILE
+    pairs = []
     try:
         # utf-8-sig, matching memory_bridge.py: a BOM would otherwise stick to
         # the first key, and the per-key strip below catches one left mid-file.
@@ -175,20 +176,23 @@ def _load_env_manually(path: str) -> None:
                 val = _strip_balanced_quotes(val.strip())
                 if not key:
                     continue
-                # One normalised form classifies the key, and the stored name
-                # keeps the caller's casing. This catches every case variant of
-                # the token, which memory_bridge.py diverts case-sensitively.
-                key_norm = _client_key_norm(key)
-                if key_norm == "AGENT_TOKEN":
-                    if not _AGENT_TOKEN_FROM_FILE:
-                        _AGENT_TOKEN_FROM_FILE = val
-                    continue
-                if _is_client_secret_key(key_norm):
-                    continue
-                if key not in os.environ:   # first definition wins
-                    os.environ[key] = val
+                pairs.append((key, val))
     except OSError:
         pass  # absent file = rely on externally-set env vars
+    # A repeated key takes its last line. An exported value, or an earlier file, still wins.
+    last = {_client_key_norm(key): val for key, val in pairs}
+    token = last.pop("AGENT_TOKEN", None)
+    if token is not None and not _AGENT_TOKEN_FROM_FILE:
+        _AGENT_TOKEN_FROM_FILE = token
+    # One normalised form classifies the key, and the stored name
+    # keeps the caller's casing. This catches every case variant of
+    # the token.
+    for key, _ in pairs:
+        key_norm = _client_key_norm(key)
+        if key_norm == "AGENT_TOKEN" or _is_client_secret_key(key_norm):
+            continue
+        if key not in os.environ:
+            os.environ[key] = last[key_norm]
 
 
 if os.path.isfile(_ENV_PATH) and _looks_like_server_env(_ENV_PATH):

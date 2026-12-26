@@ -108,6 +108,7 @@ import errno
 import fcntl
 import hashlib
 import os
+import re
 import secrets
 import stat
 import sys
@@ -208,7 +209,7 @@ def _mint_one() -> str:
 
 def _read_env_raw_value(env_path: str, key: str) -> "str | None":
     """Return the raw (unstripped-of-quotes, but whitespace-stripped) value
-    of `key`'s LIVE (non-comment) assignment in env_path, or None when the
+    of `key`'s last LIVE (non-comment) assignment in env_path, or None when the
     file doesn't exist or carries no such line. Parsed by hand, one
     `key=val` per line — same form as apply.py's _load_env() and every other
     loader in this family; never `import dotenv` (CLAUDE.md Group 4: an env
@@ -217,15 +218,17 @@ def _read_env_raw_value(env_path: str, key: str) -> "str | None":
     from an absent line, by design — both mean "nothing registered yet"."""
     if not env_path or not os.path.isfile(env_path):
         return None
+    target = key.upper()
+    value = None
     with open(env_path) as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             k, _, v = line.partition("=")
-            if k.strip() == key:
-                return v.strip()
-    return None
+            if re.sub(r"^export\s+", "", k.strip(), flags=re.IGNORECASE).upper() == target:
+                value = v.strip()
+    return value
 
 
 # Comma, colon, newline, and NUL are refused, not escaped. These lines are comma-separated name:value pairs and also a compose env file, and an escape would need every reader to agree.

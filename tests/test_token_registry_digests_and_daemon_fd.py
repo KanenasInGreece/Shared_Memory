@@ -39,6 +39,7 @@ import secure_env  # noqa: E402
 def _isolated_secure_env_state(monkeypatch):
     monkeypatch.setattr(secure_env, "_secrets", {})
     monkeypatch.setattr(secure_env, "_dynamic_secret_names", set())
+    monkeypatch.setattr(secure_env, "_unexported_names", set())
     yield
 
 

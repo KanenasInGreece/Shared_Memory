@@ -27,6 +27,7 @@ from multidict import CIMultiDict
 # Load .env before importing coordinator (it reads config at module level).
 from secure_env import (  # noqa: E402
     load_split_env, get_secret, is_secret_key, require_llm_backends_json_parses,
+    path_for_secure_env_file, repeated_key_notes,
     config_fatal, llm_declaration_errors, backend_credential_reason,
     token_env_is_variable_name,
     _bearer_transport_ok, encoder_auth_headers, encoder_auth_kwargs,
@@ -304,8 +305,6 @@ LLM_COOLDOWN = float(os.environ.get("LLM_COOLDOWN", "300"))
 request_sizing.validate_fit()
 # At max_inflight the backend is busy. This walk waits for it. A free
 # self-hosted peer at the same priority is used first. There is no deadline.
-# Floor of 0.05s. A configured 0 would busy-spin the event loop for the wait.
-LLM_MAX_INFLIGHT_POLL_S = max(0.05, float(os.environ.get("LLM_MAX_INFLIGHT_POLL_S", "0.5")))
 
 # Working set the router iterates. Every declared backend is eligible; fit is the only pre-filter.
 LLM_POOL: list[str] = list(LLM_BACKENDS)
@@ -313,6 +312,8 @@ LLM_POOL: list[str] = list(LLM_BACKENDS)
 _llm_inflight: dict[str, int] = {b: 0 for b in LLM_BACKENDS}
 # Inflight count cannot tell busy from stuck. Start times give /pool/status its oldest_inflight_age_s and let /memory/telemetry flag llm.suspect_wedged after a lazy health probe.
 _llm_inflight_started: dict[str, list[float]] = {b: [] for b in LLM_BACKENDS}
+# One event per request waiting at the cap, set when a slot is released. Anything that raises a cap at runtime must set them too.
+_llm_slot_waiters: dict[str, "set[asyncio.Event]"] = {}
 LLM_WEDGE_SUSPECT_AGE = float(os.environ.get("LLM_WEDGE_SUSPECT_AGE", "900"))
 
 
@@ -1243,6 +1244,8 @@ def _acquire_llm_slot(backend: str) -> float:
 
 def _release_llm_slot(backend: str, started: float, failed: bool, record: bool = True) -> None:
     _llm_inflight[backend] = max(0, _llm_inflight.get(backend, 0) - 1)
+    for woken in _llm_slot_waiters.get(backend, ()):
+        woken.set()
     starts = _llm_inflight_started.get(backend)
     if starts:
         starts.remove(min(starts))
@@ -1323,10 +1326,18 @@ async def _wait_until_under_cap(backend: str, request=None) -> bool:
     if not _at_cap(backend):
         return False
     log.warning("Waiting for model %s: at capacity", _backend_label(backend))
-    while _at_cap(backend):
-        if _client_gone(request):
-            return True
-        await asyncio.sleep(LLM_MAX_INFLIGHT_POLL_S)
+    woken = asyncio.Event()
+    waiters = _llm_slot_waiters.setdefault(backend, set())
+    waiters.add(woken)
+    try:
+        # No await between the cap check and the wait, or a release could be missed.
+        while _at_cap(backend):
+            if _client_gone(request):
+                return True
+            await woken.wait()
+            woken.clear()
+    finally:
+        waiters.discard(woken)
     return _client_gone(request)
 
 
@@ -4509,6 +4520,8 @@ def run_startup_guards() -> None:
 
 
 async def main() -> None:
+    for note in repeated_key_notes(path_for_secure_env_file(None)):
+        log.warning("%s", note)
     run_startup_guards()
 
     PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8888

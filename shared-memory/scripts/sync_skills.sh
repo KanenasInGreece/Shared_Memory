@@ -51,7 +51,7 @@ done
 registry_dirs=()
 registry_kinds=()
 if [ -n "$_registry_env" ]; then
-  _raw="$(sed -n 's/^[[:space:]]*AGENT_INSTALLS=//p' "$_registry_env" | tail -n1)"
+  _raw="$(grep -iE '^[[:space:]]*(export[[:space:]]+)?AGENT_INSTALLS=' "$_registry_env" | tail -n1 | cut -d= -f2- || true)"
   _raw="${_raw%\"}"; _raw="${_raw#\"}"
   if [ -n "$_raw" ]; then
     _old_ifs="$IFS"; IFS=','
