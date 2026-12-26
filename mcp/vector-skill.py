@@ -394,14 +394,13 @@ _LOG_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
 
 def _append_line(path: str, line: str) -> None:
     try:
-        # Logs may carry agent activity, so create them 0600 and tighten a world-readable file.
-        if not os.path.exists(path):
-            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
-        with open(path, "a") as f:
+        # 0600 before the write, as logs carry agent activity (decision:327).
+        fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "a") as f:
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                pass
             f.write(line)
     except OSError as e:
         print(f"[WARN] shared-memory: audit log unavailable ({e})", file=sys.stderr)

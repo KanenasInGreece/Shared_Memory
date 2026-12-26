@@ -168,35 +168,69 @@ _URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 
 # The three patterns below catch secrets that _URL_RE cannot see (fact:4101).
 
-# Userinfo whose password holds a space or tab, where _URL_RE stops short. The
-# lookahead spares "host:port text". A user starting at "[" is excluded so an
-# IPv6 host and port are never read as user and password.
+# Userinfo whose password holds whitespace, where _URL_RE stops short. The
+# lookaheads spare ordinary error lines: a dotted or localhost name before ": ",
+# a "user@host:port" followed by text, and "host:port text". A user containing
+# "[" is excluded so an IPv6 host and port are never read as user and password.
+# The host after "@" may be empty, as in libpq Unix-socket URIs.
 _SPACED_USERINFO_RE = re.compile(
     r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)"
-    r"""[^\s:/?#@\[]*:(?!\d+(?:[/?#,;.:)\]}>'"]\S*)?[ \t])"""
-    r"[^ \t\r\n]*[ \t][^\r\n]*@(?=[A-Za-z0-9_\[])"
+    r"(?!(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|localhost):[ \t])"
+    r"(?![^\s@/?#]*@(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):\d{1,5}"
+    r"""(?:[/?#]\S*)?[,;:.)\]}>'\"]*[ \t])"""
+    r"""[^\s:/?#\[]*:(?!\d+(?:[/?#,;.:)\]}>'"\\]\S*)?[ \t])"""
+    r"\S*[^\S\r\n][^\r\n]*@(?=[A-Za-z0-9_\[/?]|:\d|%[0-9A-Fa-f]{2})"
 )
 
-# libpq keyword form. The lookahead keeps a second pass from reading its own
-# placeholder, plus whatever followed a quoted value, as a new value.
+# libpq keyword form. "==" is a comparison, not an assignment. The lookahead
+# keeps a second pass from reading its own placeholder, plus whatever followed a
+# quoted value, as a new value.
+_PASSWORD_KEY = r"(?P<key>(?:password|passwd)[ \t]*=(?!=)(?![ \t]*<redacted>)[ \t]*)"
+
+# A quoted value holding whitespace is replaced before the URL pass, which would
+# otherwise cut it at the space and leave the rest in the line.
+_SPACED_PASSWORD_KEYWORD_RE = re.compile(
+    _PASSWORD_KEY +
+    r"""(?:"(?:\\\S|[^"\\\s])*\\?[^\S\r\n](?:\\.|[^"\\\r\n])*\""""
+    r"""|'(?:\\\S|[^'\\\s])*\\?[^\S\r\n](?:\\.|[^'\\\r\n])*')""",
+    re.IGNORECASE,
+)
+
+# Every other value is replaced after the URL pass, so that an "@" in it still
+# makes the URL pass redact the whole match (decision:4105).
 _PASSWORD_KEYWORD_RE = re.compile(
-    r"(?P<key>(?:password|passwd)[ \t]*=(?![ \t]*<redacted>)[ \t]*)"
+    _PASSWORD_KEY +
     r"""(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s;]+)""",
     re.IGNORECASE,
 )
 
-# user:password@host with no scheme. The lookbehind keeps it at the start of a
-# token, so it never starts inside a URL, path or image reference. It must not
-# fire on "mailto:", on "name:tag@sha256:...", or on "host:port/path" that
-# holds an "@".
-_BARE_USERINFO_RE = re.compile(
-    r"(?<![A-Za-z0-9._%+\-/:@\\])"
-    r"(?!mailto:)"
-    r"[A-Za-z0-9_][A-Za-z0-9._%+-]*:"
-    r"""(?!\d+[/?#])[^\s'"]+@"""
-    r"(?=[A-Za-z0-9_\[])(?!sha\d+:)",
-    re.IGNORECASE,
+# user:password@host with no scheme. It works one token at a time because the
+# gateway scrubs whole model output, and a single regex that rescans the rest of
+# the token from every "name:" is quadratic. The user starts after a delimiter,
+# so it never starts inside a URL, path or image reference. It must not fire on
+# "mailto:", on "name:tag@sha256:...", or on "host:port/path" that holds an "@".
+_TOKEN_RE = re.compile(r"""[^\s'"]+""")
+_HOST_AT_RE = re.compile(r"@(?=[A-Za-z0-9_\[])(?!sha\d+:[0-9a-f]{6})", re.I)
+_BARE_USER_RE = re.compile(
+    r"(?<![A-Za-z0-9._%+\-/:@\\])(?!mailto:)"
+    r"[A-Za-z0-9_][A-Za-z0-9._%+-]*:(?!\d+[/?#,;])",
+    re.I,
 )
+
+
+def _scrub_bare(m: "re.Match") -> str:
+    token = m.group(0)
+    if "@" not in token:
+        return token
+    last = None
+    for at in _HOST_AT_RE.finditer(token):
+        last = at
+    if last is None:
+        return token
+    user = _BARE_USER_RE.search(token, 0, last.start())
+    if user is None or user.end() >= last.start():
+        return token
+    return token[:user.start()] + "<redacted>" + token[last.start():]
 
 
 def scrub_url_credentials(text: str) -> str:
@@ -221,9 +255,9 @@ def scrub_url_credentials(text: str) -> str:
     the host and strips IPv6 brackets) or `urlunsplit` (it drops the `//`
     of a netloc-less DSN such as `postgresql:///agent_data`). The kept form
     is `f"{scheme}://{netloc}{path}"`, so only scheme, host, port and path
-    survive. Query and fragment are always dropped. A second pass is a
-    no-op. Never raises: a match urlsplit cannot parse is replaced with
-    `<url-redacted>`, not echoed.
+    survive. Query and fragment are always dropped. A second pass is a no-op
+    on ordinary input. Never raises: a match urlsplit cannot parse is replaced
+    with `<url-redacted>`, not echoed.
 
     When an `@` sits anywhere after the netloc (path, query or fragment),
     replace the whole match with `<url-redacted>`. urlsplit ends the netloc at
@@ -235,22 +269,34 @@ def scrub_url_credentials(text: str) -> str:
     widen `_URL_RE`: a wider match redacts more surrounding text.
 
     The spaced-userinfo pass runs first, because the URL pass would cut such a
-    URL at the space. It reaches to the last `@` on the line that a host
-    follows, so ordinary text before a later `@` can be lost with it. The
-    keyword pass runs after the URL pass, so it cannot consume an `@` that
-    makes the URL pass redact a whole match.
+    URL at the space. It reaches to the last `@` on the line that a host, or a
+    socket URI's empty host, follows, so ordinary text before a later `@` can
+    be lost with it. A quoted `password=` value holding whitespace is replaced
+    next, for the same reason. Other values wait until after the URL pass, so
+    that it cannot consume an `@` that makes the URL pass redact a whole match.
 
     Still shown:
-    - a password containing a newline;
-    - in a URL, a password with a space whose first word is digits, alone or
+    - a CR or LF inside a password;
+    - in a URL, a password with whitespace whose first word is digits, alone or
       followed by punctuation or a path (it reads as a port);
+    - a spaced password whose first word looks like `@host:port`, or one that
+      starts with a space under a dotted or `localhost` user name;
     - a spaced password under a user name holding a space, `/`, `?`, `#` or `[`;
-    - `"password": "x"` (JSON), `password: x`, and other keys such as `token=`;
+    - a URL whose scheme contains `_` with no letter after the last one;
+    - non-ASCII user or host starts;
+    - `"password": "x"` (JSON), `password: x`, `pwd=`, `--password x`, and
+      other keys such as `token=`;
     - the rest of an unquoted `password=` value after a space or `;`, or of a
-      quoted one with no closing quote;
+      quoted one with no closing quote or with doubled-quote escapes;
+    - a `password=` value starting with `=` (it reads as a comparison);
+    - text glued after `<redacted>` or after a closing quote;
     - a bare `user:password@host` whose password holds whitespace or a quote,
-      or starts with digits then `/`, `?` or `#`, or whose user follows `/`,
-      `:` or `@`, or is `mailto`.
+      or starts with digits then `/`, `?`, `#`, `,` or `;`, or whose user is
+      empty (`:pw@host`), is `mailto`, or follows `/`, `:`, `@`, `.`, `-`, `+`,
+      `%` or `\\`.
+
+    Over-redacted: in `password= host=x` the next keyword is read as the value
+    and hidden.
     """
     def _scrub(m: "re.Match") -> str:
         raw = m.group(0)
@@ -263,10 +309,13 @@ def scrub_url_credentials(text: str) -> str:
             return f"{scheme}://{netloc}{parsed.path}"
         except Exception:
             return "<url-redacted>"
-    text = _SPACED_USERINFO_RE.sub(r"\g<scheme>", text)
+    # Without an "@" there is no userinfo, and the pattern is costly to try.
+    if "@" in text:
+        text = _SPACED_USERINFO_RE.sub(r"\g<scheme>", text)
+    text = _SPACED_PASSWORD_KEYWORD_RE.sub(r"\g<key><redacted>", text)
     text = _URL_RE.sub(_scrub, text)
     text = _PASSWORD_KEYWORD_RE.sub(r"\g<key><redacted>", text)
-    return _BARE_USERINFO_RE.sub("<redacted>@", text)
+    return _TOKEN_RE.sub(_scrub_bare, text)
 
 
 # Readiness and walk queries name properties and relationship types a healthy

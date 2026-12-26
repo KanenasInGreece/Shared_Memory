@@ -12,6 +12,7 @@ import json
 import os
 import stat
 import sys
+import time
 
 import pytest
 
@@ -445,6 +446,27 @@ def test_ordinary_url_with_query_and_no_at_keeps_scheme_host_path():
     ("auth agent-x:FAKEpw@db.example.org failed",
      "auth <redacted>@db.example.org failed"),
     ("dsn=agent-x:FAKE@pw@db.example.org", "dsn=<redacted>@db.example.org"),
+    # A user name containing "@".
+    ("postgresql://user@server:pa ss@db.example.org/x",
+     "postgresql://db.example.org/x"),
+    # Whitespace other than space and tab inside a password.
+    ("redis://agent-x:fake\xa0pass@cache.example.org",
+     "redis://cache.example.org"),
+    ("redis://agent-x:fake\x0cpass@cache.example.org",
+     "redis://cache.example.org"),
+    # libpq Unix-socket URIs, where no host name follows the "@".
+    ("postgresql://agent-x:fake pass@/project-a", "postgresql:///project-a"),
+    ("postgresql://agent-x:fake pass@:5433/project-a",
+     "postgresql://:5433/project-a"),
+    ("postgresql://agent-x:fake pass@?host=/var/run/postgresql",
+     "postgresql://"),
+    ("postgresql://agent-x:fake pass@%2Fvar%2Frun%2Fpostgresql/project-a",
+     "postgresql://%2Fvar%2Frun%2Fpostgresql/project-a"),
+    ("u:pw@sha1:3000", "<redacted>@sha1:3000"),
+    ('http://host/api?password="my secret"', "http://host/api"),
+    ("http://host/api#password='my secret'", "http://host/api"),
+    ('http://host/password="a b"?q=1', "http://host/password=<redacted>"),
+    ("http://host/api?password=a@b", "<url-redacted>"),
 ])
 def test_secret_forms_without_a_plain_url_are_redacted(raw, expected):
     lh = _load()
@@ -467,10 +489,33 @@ def test_secret_forms_without_a_plain_url_are_redacted(raw, expected):
     "image registry.example.org/project-a/app:1.2@sha256:0123456789abcdef",
     "bob@example.org",
     "mailto:bob@example.org",
+    r'"http://localhost:8070\" failed for bob@example.org',
+    "host:8070,bob@x.org",
+    "password==stored",
+    "password == 'abc'",
 ])
 def test_harmless_lines_are_returned_unchanged(text):
     lh = _load()
     assert lh.scrub_url_credentials(text) == text
+
+
+@pytest.mark.parametrize("unit", ["a:b,", "x://"])
+def test_scrub_time_grows_linearly_with_input_size(unit):
+    """The gateway scrubs whole model output on the event loop. Eight times the
+    input costs about 8x when linear and about 64x when quadratic.
+    """
+    lh = _load()
+
+    def _best(n):
+        text = unit * n
+        timings = []
+        for _ in range(5):
+            start = time.perf_counter()
+            lh.scrub_url_credentials(text)
+            timings.append(time.perf_counter() - start)
+        return min(timings)
+
+    assert _best(16000) < _best(2000) * 24
 
 
 def test_secure_path_uses_fchmod_not_a_separate_chmod_by_path(tmp_path):

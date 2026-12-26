@@ -1060,6 +1060,30 @@ def test_existing_loose_audit_log_is_tightened_before_append(tmp_path):
     assert logfile.read_text() == "old\nnew\n"
 
 
+def test_loose_audit_log_is_already_0600_when_the_line_is_written(tmp_path, monkeypatch):
+    vs = load_vector_skill()
+    logfile = tmp_path / "probe_tool.log"
+    logfile.write_text("old\n")
+    logfile.chmod(0o644)
+    real_fdopen = os.fdopen
+    modes_at_write = []
+
+    def spying_fdopen(fd, *args, **kwargs):
+        handle = real_fdopen(fd, *args, **kwargs)
+        real_write = handle.write
+
+        def write(text):
+            modes_at_write.append(os.fstat(handle.fileno()).st_mode & 0o777)
+            return real_write(text)
+
+        handle.write = write
+        return handle
+
+    monkeypatch.setattr(vs.os, "fdopen", spying_fdopen)
+    vs._append_line(str(logfile), "new\n")
+    assert modes_at_write == [0o600]
+
+
 # ── MCPW-R2-C5: wall the MCP client's secrets out of os.environ ─────────────
 # (MCPW_R2C5_Builder_Brief.md, origin fact:1816) — ports memory_bridge.py's
 # reviewed S-18/A2-finding-7/R6 loader shape onto this door.
