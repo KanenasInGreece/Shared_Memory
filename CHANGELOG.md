@@ -7,6 +7,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.22] - 2026-12-26
+
+This release changes no API: `API_VERSION` stays 7. Two waits now wake on an event, and every script reads a repeated setting the same way. Before you update, run `check_config.py`: it names each setting that your env file holds more than once.
+
+### Changed
+
+- A setting written more than once in an env file is not recommended. Every script now uses its last line, and the gateway prints a note at startup that names the line. Before this release the gateway used the first line for ordinary settings and the last line for secrets, so an ordinary setting can change value when you update.
+- A save that waits for the graph, and a model call that waits for a free backend, now wake as soon as the other work finishes. They no longer check on a timer.
+- `LLM_MAX_INFLIGHT_POLL_S` is removed and no longer read. You can delete it from your env file.
+- The env readers accept a setting written with `export`, in lower case, indented, or with spaces around the equals sign.
+- `bootstrap_tokens.sh` refuses to rewrite `AGENT_TOKENS`, `AGENT_ROLES` or `AGENT_INSTALLS` when one of them is on more than one line. `--force` overrides this for `AGENT_TOKENS` only. Converting tokens to digests also refuses a repeated `AGENT_TOKENS`.
+- `install_llm_backends.sh` replaces every form of `LLM_BACKENDS_JSON`, such as with `export`, in lower case or with spaces, with one line.
+- The gateway and client `.env.example` files are rewritten in shorter, plainer English with the same settings.
+
+### Fixed
+
+- `update_skill.sh` no longer adds a placeholder `AGENT_TOKEN` to a client env file. If an earlier update added one below your real token, delete the placeholder line, or the client fails to authenticate after this update.
+- `check_config.py` now classifies `*_FILE` settings as the gateway does.
+- The warning about control characters in a key file no longer suggests a command that overwrites the file.
+- The README reads the agent token with `read_env_key.py`, and no longer says that `.env.example` shows how to download the models.
+
+### Security
+
+- Security dependencies were reviewed.
+
 ## [1.2.21] - 2026-12-23
 
 The gateway API does not change: `API_VERSION` stays 7. This release shortens and reorganises the text that agents read, updates the MCP server, and gives the Neo4j and PostgreSQL containers safer settings.
