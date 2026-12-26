@@ -148,6 +148,8 @@ if [ -n "$ENV_EXAMPLE_STAGE" ] && [ -f "$ENV_FILE" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
         key="$(echo "$line" | sed -n 's/^#\{0,1\}[[:space:]]*\([A-Z_][A-Z0-9_]*\)[[:space:]]*=.*/\1/p')"
         [ -z "$key" ] && continue
+        # A placeholder token is no use to a client, and grep misses a real one behind a byte-order mark.
+        [ "$key" = "AGENT_TOKEN" ] && continue
         if ! grep -qiE "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=" "$ENV_FILE" 2>/dev/null; then
             printf '\n%s\n' "$line" >> "$ENV_FILE"
             echo "  + added new .env key: $key (see .env for its default/comment)"

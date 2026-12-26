@@ -441,3 +441,15 @@ def test_the_mint_refusal_reads_a_spaced_value(text, refuses, tmp_path):
                      "# Judged on the line the readers take", "\n    ylw ")
     out = _bash(f'ENV_FILE="{env}"\nforce=0\n{guard}\n    echo refused\nfi')
     assert (out == "refused\n") is refuses
+
+
+@pytest.mark.parametrize("copy", ["shared-memory", "shared-memory-skill/shared-memory"])
+def test_the_skill_merge_never_appends_a_token(copy, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("AGENT_TOKEN=tok_real\n", encoding="utf-8-sig")
+    example = _ROOT / "shared-memory-skill" / "shared-memory" / ".env.example"
+    block = _between(f"{copy}/scripts/update_skill.sh",
+                     "# Add new .env keys from the example.", "# The client .env holds")
+    _bash(f'ENV_FILE="{env}"\nENV_EXAMPLE_STAGE="{example}"\n{block}\ntrue')
+    text = env.read_text(encoding="utf-8-sig")
+    assert text.count("AGENT_TOKEN=") == 1 and "tok_change_me" not in text
