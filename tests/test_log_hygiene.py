@@ -500,6 +500,8 @@ def test_secret_forms_without_a_plain_url_are_redacted(raw, expected):
     "Check `http://localhost:8080` and notify bob@example.org",
     "See **http://localhost:8080** (cc @alice)",
     "http://localhost:8070\xa0failed for bob@example.org",
+    '{"url":"https://api.example.com","msg":"request failed","user":"bob@example.org"}',
+    "hosts=https://a.example.com,https://b.example.com failed; notify ops@example.org",
 ])
 def test_harmless_lines_are_returned_unchanged(text):
     lh = _load()
@@ -517,20 +519,22 @@ def test_spaced_password_with_at_in_its_first_word_is_a_known_gap():
     assert lh.scrub_url_credentials(out) == out
 
 
-@pytest.mark.parametrize("prefix, unit", [
-    ("", "a:b,"),
-    ("", "x://"),
+@pytest.mark.parametrize("prefix, unit, suffix", [
+    ("", "a:b,", ""),
+    ("", "x://", ""),
     # An early "@", then many candidate starts with no later "@".
-    ("bob@x.org ", "redis://user:pass "),
+    ("bob@x.org ", "redis://user:pass ", ""),
+    # The same, closed by a later "@" that no host follows.
+    ("bob@x.org ", "redis://user:pass ", " @"),
 ])
-def test_scrub_time_grows_linearly_with_input_size(prefix, unit):
+def test_scrub_time_grows_linearly_with_input_size(prefix, unit, suffix):
     """The gateway scrubs whole model output on the event loop. Eight times the
     input costs about 8x when linear and about 64x when quadratic.
     """
     lh = _load()
 
     def _best(n):
-        text = prefix + unit * n
+        text = prefix + unit * n + suffix
         timings = []
         for _ in range(5):
             start = time.perf_counter()

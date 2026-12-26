@@ -173,25 +173,30 @@ _URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 # URL never matches and the text after it is kept; the user may hold "@". The
 # lookaheads spare ordinary error lines: a dotted or localhost name before ": ",
 # and "host:port text", also when punctuation or Markdown closes the port. A user
-# containing "[" is excluded so an IPv6 host and port are never read as user and
+# stops at a delimiter, so compact JSON and comma-separated URL lists are not read
+# as one URL, and at "[", so an IPv6 host and port are never read as user and
 # password. The host after "@" may be empty, as in libpq Unix-socket URIs.
+_SPACED_HOST_AT = r"@(?=[A-Za-z0-9_\[/?]|:\d|%[0-9A-Fa-f]{2})"
+_SPACED_HOST_AT_RE = re.compile(_SPACED_HOST_AT)
 _SPACED_USERINFO_RE = re.compile(
     r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)"
     r"(?!(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|localhost):[^\S\r\n])"
-    r"""[^\s:/?#\[]*:(?!\d+(?:[/?#,;.:)\]}>'"\\`*|]\S*)?[^\S\r\n])"""
-    r"[^\s@]*[^\S\r\n][^\r\n]*@(?=[A-Za-z0-9_\[/?]|:\d|%[0-9A-Fa-f]{2})"
+    r"""[^\s:/?#\[\]"'`,;{}<>|]*:(?!\d+(?:[/?#,;.:)\]}>'"\\`*|]\S*)?[^\S\r\n])"""
+    r"[^\s@]*[^\S\r\n][^\r\n]*" + _SPACED_HOST_AT
 )
 
 _LINE_RE = re.compile(r"[^\r\n]+")
 
 
 def _scrub_spaced(m: "re.Match") -> str:
-    # Nothing after a line's last "@" can match, and scanning it is quadratic.
+    # Nothing after a line's last host "@" can match, and scanning it is quadratic.
     line = m.group(0)
-    end = line.rfind("@")
-    if end < 0:
+    last = None
+    for at in _SPACED_HOST_AT_RE.finditer(line):
+        last = at
+    if last is None:
         return line
-    end += 4  # the host lookahead reads up to three characters past "@"
+    end = last.start() + 4  # the host lookahead reads up to three characters past "@"
     return _SPACED_USERINFO_RE.sub(r"\g<scheme>", line[:end]) + line[end:]
 
 
@@ -297,7 +302,10 @@ def scrub_url_credentials(text: str) -> str:
       followed by punctuation or a path (it reads as a port);
     - a spaced password whose first word contains `@` (`u:ab@cd ef@h`), or one
       that starts with a space under a dotted or `localhost` user name;
-    - a spaced password under a user name holding a space, `/`, `?`, `#` or `[`;
+    - a spaced password under a user name holding a space, `/`, `?`, `#`, `[`
+      or `]`;
+    - a spaced password under a user name holding a quote, comma, semicolon,
+      brace, angle bracket or `|`;
     - a spaced URL password with nothing after its closing `@`;
     - a spaced password in a URL whose scheme has no letter after its last `_`;
     - the rest of a URL query value after whitespace;
