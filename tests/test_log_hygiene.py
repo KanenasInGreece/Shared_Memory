@@ -430,6 +430,49 @@ def test_ordinary_url_with_query_and_no_at_keeps_scheme_host_path():
     assert out == "http://files.example:8080/reports/today"
 
 
+@pytest.mark.parametrize("raw, expected", [
+    ("redis://:fake pass@cache.example.org:6379/0",
+     "redis://cache.example.org:6379/0"),
+    ("postgresql://agent-x:fake pass@db.example.org/project-a down",
+     "postgresql://db.example.org/project-a down"),
+    ("bolt://agent-x:fake\tpass@[::1]:7687", "bolt://[::1]:7687"),
+    ("redis://agent-x:fake@pa ss@cache.example.org",
+     "redis://cache.example.org"),
+    ("password=FAKEpw host=db", "password=<redacted> host=db"),
+    ("PG_PASSWORD = 'FAKE pw' next", "PG_PASSWORD = <redacted> next"),
+    (r'Passwd="FAKE \" pw" next', "Passwd=<redacted> next"),
+    ("password=FAKEpw;sslmode=require", "password=<redacted>;sslmode=require"),
+    ("auth agent-x:FAKEpw@db.example.org failed",
+     "auth <redacted>@db.example.org failed"),
+    ("dsn=agent-x:FAKE@pw@db.example.org", "dsn=<redacted>@db.example.org"),
+])
+def test_secret_forms_without_a_plain_url_are_redacted(raw, expected):
+    lh = _load()
+    once = lh.scrub_url_credentials(raw)
+    assert once == expected
+    assert lh.scrub_url_credentials(once) == once
+
+
+@pytest.mark.parametrize("text", [
+    "http://localhost:8070 failed for bob@example.org",
+    "http://[::1]:8070 failed for bob@example.org",
+    "http://localhost:8070, then mail to bob@example.org",
+    "GET localhost:8070/users/bob@example.org",
+    "decision:4105 at 12:30",
+    "fact:4101",
+    "http://localhost:8888/health",
+    '  File "/opt/project-a/run.py", line 12, in main',
+    "agent-x:sha256:0123456789abcdef",
+    "image redis:7@sha256:0123456789abcdef",
+    "image registry.example.org/project-a/app:1.2@sha256:0123456789abcdef",
+    "bob@example.org",
+    "mailto:bob@example.org",
+])
+def test_harmless_lines_are_returned_unchanged(text):
+    lh = _load()
+    assert lh.scrub_url_credentials(text) == text
+
+
 def test_secure_path_uses_fchmod_not_a_separate_chmod_by_path(tmp_path):
     """MUTATION TARGET: revert to os.chmod(p, FILE_MODE) after os.open() and
     this test's spy no longer distinguishes the two — but more importantly,

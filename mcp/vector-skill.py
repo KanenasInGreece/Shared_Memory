@@ -394,6 +394,13 @@ _LOG_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
 
 def _append_line(path: str, line: str) -> None:
     try:
+        # Logs may carry agent activity, so create them 0600 and tighten a world-readable file.
+        if not os.path.exists(path):
+            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
         with open(path, "a") as f:
             f.write(line)
     except OSError as e:
@@ -406,7 +413,7 @@ def _append_log(tool: str, min_level: int, event: str, data: dict, content: str 
         return
     log_dir = os.path.expanduser(os.environ.get("MEMORY_LOG_PATH", "~/.shared-memory/logs"))
     try:
-        os.makedirs(log_dir, exist_ok=True)
+        os.makedirs(log_dir, mode=0o700, exist_ok=True)
         entry = {"ts": datetime.now().isoformat(), "tool": tool, "event": event, **data}
         if log_level >= 4 and content is not None:
             entry["content"] = content

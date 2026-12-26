@@ -7,8 +7,8 @@ helpers.
 Do not rotate here: logrotate owns this (ops/shared-memory.logrotate and
 shared-memory-logrotate.timer), and open-append-close per line lets the next
 write open the fresh file logrotate creates. Do not import this module from
-memory_bridge.py (it sets 0600 inline) or mcp/vector-skill.py (it does not):
-both ship alone, and consolidation_loop.merge_logs rotates their per-tool logs.
+memory_bridge.py or mcp/vector-skill.py (each sets 0600 inline): both ship
+alone, and consolidation_loop.merge_logs rotates their per-tool logs.
 """
 from __future__ import annotations
 
@@ -166,10 +166,43 @@ class AsyncLineWriter:
 
 _URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 
+# The three patterns below catch secrets that _URL_RE cannot see (fact:4101).
+
+# Userinfo whose password holds a space or tab, where _URL_RE stops short. The
+# lookahead spares "host:port text". A user starting at "[" is excluded so an
+# IPv6 host and port are never read as user and password.
+_SPACED_USERINFO_RE = re.compile(
+    r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)"
+    r"""[^\s:/?#@\[]*:(?!\d+(?:[/?#,;.:)\]}>'"]\S*)?[ \t])"""
+    r"[^ \t\r\n]*[ \t][^\r\n]*@(?=[A-Za-z0-9_\[])"
+)
+
+# libpq keyword form. The lookahead keeps a second pass from reading its own
+# placeholder, plus whatever followed a quoted value, as a new value.
+_PASSWORD_KEYWORD_RE = re.compile(
+    r"(?P<key>(?:password|passwd)[ \t]*=(?![ \t]*<redacted>)[ \t]*)"
+    r"""(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s;]+)""",
+    re.IGNORECASE,
+)
+
+# user:password@host with no scheme. The lookbehind keeps it at the start of a
+# token, so it never starts inside a URL, path or image reference. It must not
+# fire on "mailto:", on "name:tag@sha256:...", or on "host:port/path" that
+# holds an "@".
+_BARE_USERINFO_RE = re.compile(
+    r"(?<![A-Za-z0-9._%+\-/:@\\])"
+    r"(?!mailto:)"
+    r"[A-Za-z0-9_][A-Za-z0-9._%+-]*:"
+    r"""(?!\d+[/?#])[^\s'"]+@"""
+    r"(?=[A-Za-z0-9_\[])(?!sha\d+:)",
+    re.IGNORECASE,
+)
+
 
 def scrub_url_credentials(text: str) -> str:
     """Strip userinfo from any scheme:// URL in `text`, and drop its query and
-    fragment, before it reaches a client-visible body or a log.
+    fragment, before it reaches a client-visible body or a log. Also redact
+    `password=` / `passwd=` values and bare `user:password@host`.
 
     An exception `__str__` can render the full request URL (aiohttp's
     InvalidURL and httpx's HTTPStatusError both do), and a credential may
@@ -201,8 +234,23 @@ def scrub_url_credentials(text: str) -> str:
     up to the next whitespace when it holds an `@`, are redacted whole. Do not
     widen `_URL_RE`: a wider match redacts more surrounding text.
 
-    Not fixed: a password containing any whitespace, and a string with no
-    `://`.
+    The spaced-userinfo pass runs first, because the URL pass would cut such a
+    URL at the space. It reaches to the last `@` on the line that a host
+    follows, so ordinary text before a later `@` can be lost with it. The
+    keyword pass runs after the URL pass, so it cannot consume an `@` that
+    makes the URL pass redact a whole match.
+
+    Still shown:
+    - a password containing a newline;
+    - in a URL, a password with a space whose first word is digits, alone or
+      followed by punctuation or a path (it reads as a port);
+    - a spaced password under a user name holding a space, `/`, `?`, `#` or `[`;
+    - `"password": "x"` (JSON), `password: x`, and other keys such as `token=`;
+    - the rest of an unquoted `password=` value after a space or `;`, or of a
+      quoted one with no closing quote;
+    - a bare `user:password@host` whose password holds whitespace or a quote,
+      or starts with digits then `/`, `?` or `#`, or whose user follows `/`,
+      `:` or `@`, or is `mailto`.
     """
     def _scrub(m: "re.Match") -> str:
         raw = m.group(0)
@@ -215,7 +263,10 @@ def scrub_url_credentials(text: str) -> str:
             return f"{scheme}://{netloc}{parsed.path}"
         except Exception:
             return "<url-redacted>"
-    return _URL_RE.sub(_scrub, text)
+    text = _SPACED_USERINFO_RE.sub(r"\g<scheme>", text)
+    text = _URL_RE.sub(_scrub, text)
+    text = _PASSWORD_KEYWORD_RE.sub(r"\g<key><redacted>", text)
+    return _BARE_USERINFO_RE.sub("<redacted>@", text)
 
 
 # Readiness and walk queries name properties and relationship types a healthy

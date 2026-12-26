@@ -1035,6 +1035,31 @@ def test_audit_log_write_is_offloaded_and_ordered(tmp_path, monkeypatch):
         assert "probe_event" in logfile.read_text()
 
 
+def test_audit_log_is_created_0600_in_a_0700_directory(tmp_path, monkeypatch):
+    vs = load_vector_skill()
+    log_dir = tmp_path / "logs"
+    monkeypatch.setenv("MEMORY_LOG_LEVEL", "3")
+    monkeypatch.setenv("MEMORY_LOG_PATH", str(log_dir))
+    old_umask = os.umask(0o022)
+    try:
+        vs._append_log("probe_tool", 2, "probe_event", {})
+        vs._LOG_EXECUTOR.submit(lambda: None).result(timeout=5)
+    finally:
+        os.umask(old_umask)
+    assert log_dir.stat().st_mode & 0o777 == 0o700
+    assert (log_dir / "probe_tool.log").stat().st_mode & 0o777 == 0o600
+
+
+def test_existing_loose_audit_log_is_tightened_before_append(tmp_path):
+    vs = load_vector_skill()
+    logfile = tmp_path / "probe_tool.log"
+    logfile.write_text("old\n")
+    logfile.chmod(0o644)
+    vs._append_line(str(logfile), "new\n")
+    assert logfile.stat().st_mode & 0o777 == 0o600
+    assert logfile.read_text() == "old\nnew\n"
+
+
 # ── MCPW-R2-C5: wall the MCP client's secrets out of os.environ ─────────────
 # (MCPW_R2C5_Builder_Brief.md, origin fact:1816) — ports memory_bridge.py's
 # reviewed S-18/A2-finding-7/R6 loader shape onto this door.
