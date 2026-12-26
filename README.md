@@ -953,9 +953,10 @@ the running containers differ from the compose file and, if you confirm, updates
 [§16](#16-databases-initialise-verify-upgrade).
 
 Put your GGUF files where the compose file expects them, or change the mounts and the `-m` paths.
-Both models are on Hugging Face. `shared-memory/.env.example` shows the download commands and the
-folder layout that the compose defaults use, next to `LLM_MODELS_DIR`. `preflight.sh` checks that
-both files exist before a container starts.
+Both models are on Hugging Face, in `gpustack/bge-m3-GGUF` and `gpustack/bge-reranker-v2-m3-GGUF`.
+The compose file expects them under `LLM_MODELS_DIR` as `<repository>/<file name>`.
+`shared-memory/.env.example` shows the default paths (`EMBED_MODEL_SUBPATH`, `RERANK_MODEL_SUBPATH`).
+`preflight.sh` checks that both files exist before a container starts.
 
 The inference services have health checks. An embedder or reranker that is `unhealthy` (almost
 always because of a wrong model path) makes saves and searches return 503. Check `ps` before you
@@ -973,7 +974,7 @@ uniqueness constraints. One command upgrades an existing install. It takes a bac
 updates both databases, restarts the gateway and proves the result:
 
 ```bash
-export AGENT_TOKEN=$(sed -n 's/^AGENT_TOKEN=//p' ~/.claude/skills/shared-memory/.env)  # or any write-capable agent's skill .env
+export AGENT_TOKEN=$(python3 shared-memory/scripts/read_env_key.py ~/.claude/skills/shared-memory/.env AGENT_TOKEN)  # or any write-capable agent's skill .env
 bash shared-memory/scripts/update_framework.sh          # --dry-run prints every step, runs nothing
 ```
 

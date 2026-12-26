@@ -208,7 +208,7 @@ One row per consolidation/insight **cycle** so a fold outcome is queryable state
 | `outcome` | `TEXT` | `completed` \| `crashed` \| `deferred` (deferred = a due cycle skipped for GPU-busy / backup quiesce, reason in `extra`, throttled to one per cycle_type per minute). |
 | `folds_attempted` / `folds_succeeded` / `folds_failed` | `INTEGER NOT NULL DEFAULT 0` | A row with `folds_succeeded > 0` is the success that resets `last_success_age` in the stall rule. |
 | `eligible_clusters` | `INTEGER` | Coverage census captured **at gate-time, before folding** (PR-2) — uncovered insight opportunities. |
-| `eligible_oldest_age_seconds` | `INTEGER` | Age of the most-neglected actionable cluster — the **K-th-oldest (K=`INSIGHT_THRESHOLD`) member's `neo4j_outbox.created_at`** (eligibility onset). NULL-safe for facts predating the outbox. |
+| `eligible_oldest_age_seconds` | `INTEGER` | Age of the most-neglected actionable cluster — the **K-th-oldest (K = `consolidation.insight_threshold` in `ontology.yaml`) member's `neo4j_outbox.created_at`** (eligibility onset). NULL-safe for facts predating the outbox. |
 | `error_class` / `error_msg` | `TEXT` | Populated on `crashed` (msg truncated to 500 chars). |
 | `extra` | `JSONB` | Defer reason; reserved for family C (per-fold quality: `max_cosine`, fold shape). |
 
