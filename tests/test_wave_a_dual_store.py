@@ -442,6 +442,17 @@ async def test_wait_deadline_reads_once_more_then_answers(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_pool_timeout_is_not_reported_as_the_consistency_deadline():
+    """MUTATION: drop the deadline.expired() check → this answers instead of raising."""
+    c, conn, _ = _coord_outbox()
+    conn.fetchrow = AsyncMock(side_effect=[asyncio.TimeoutError(), {"status": "pending"}])
+    with pytest.raises(asyncio.TimeoutError):
+        await c._wait_for_outbox(9)
+    assert conn.fetchrow.await_count == 1
+    assert c._outbox_waiters == {}
+
+
+@pytest.mark.asyncio
 async def test_two_waiters_on_one_record_and_a_cancelled_one():
     c, conn, _ = _coord_outbox()
     conn.fetchrow = AsyncMock(return_value={"status": "pending"})

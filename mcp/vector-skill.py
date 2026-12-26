@@ -187,8 +187,12 @@ def _load_env_manually(path: str) -> None:
     # One normalised form classifies the key, and the stored name
     # keeps the caller's casing. This catches every case variant of
     # the token.
+    names = {}
     for key, _ in pairs:
         key_norm = _client_key_norm(key)
+        # Two casings of one key are set once, under the upper-case name.
+        names[key_norm] = key if names.get(key_norm, key) == key else key_norm
+    for key_norm, key in names.items():
         if key_norm == "AGENT_TOKEN" or _is_client_secret_key(key_norm):
             continue
         if key not in os.environ:

@@ -142,8 +142,12 @@ def _read_env_file(path: str) -> None:
     if token is not None and not _AGENT_TOKEN_FROM_FILE:
         _AGENT_TOKEN_FROM_FILE = token
     # One normalised form classifies the key, and the stored name keeps the caller's casing.
+    names = {}
     for _k, _ in pairs:
         _k_norm = _client_key_norm(_k)
+        # Two casings of one key are set once, under the upper-case name.
+        names[_k_norm] = _k if names.get(_k_norm, _k) == _k else _k_norm
+    for _k_norm, _k in names.items():
         if _k_norm == "AGENT_TOKEN" or _is_client_secret_key(_k_norm):
             continue
         if _k not in os.environ:

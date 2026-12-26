@@ -1338,6 +1338,8 @@ async def _wait_until_under_cap(backend: str, request=None) -> bool:
             woken.clear()
     finally:
         waiters.discard(woken)
+        if not waiters:
+            _llm_slot_waiters.pop(backend, None)
     return _client_gone(request)
 
 

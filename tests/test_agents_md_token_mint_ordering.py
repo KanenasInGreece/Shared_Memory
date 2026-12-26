@@ -265,7 +265,7 @@ def test_agents_md_has_no_export_agent_token_paste_shape():
     agent means reading it out of the skill .env first: `. file` EXECUTES
     the file rather than just reading it, and cat/grep puts the raw
     credential in the agent's own transcript (fact:1499). OPERATE.md now
-    reads the value via `sed` into a shell variable, never sourcing the
+    reads the value via `read_env_key.py` into a shell variable, never sourcing the
     file and never printing the value anywhere. This test greps the whole
     document for any surviving `export AGENT_TOKEN=<`-shaped paste (the
     ellipsis/placeholder forms this fix removed), rather than pinning the
@@ -274,7 +274,7 @@ def test_agents_md_has_no_export_agent_token_paste_shape():
     agents_md = _read("OPERATE.md")
     assert not re.search(r"export AGENT_TOKEN=", agents_md), (
         "OPERATE.md still has an `export AGENT_TOKEN=<value>`-shaped paste -- "
-        "read it via the AGENT_ENV + sed shape instead (see Phase 9 / "
+        "read it via the AGENT_ENV + read_env_key.py shape instead (see Phase 9 / "
         "Upgrade), never `. file` (executes it) and never cat/grep it "
         "(fact:1499: a raw credential must never pass through an agent's "
         "own transcript)"
@@ -301,20 +301,20 @@ def test_doc_set_has_no_export_agent_token_paste_shape(relpath):
     text = _read(relpath)
     assert not re.search(r"export AGENT_TOKEN=", text), (
         f"{relpath} still has an `export AGENT_TOKEN=<value>`-shaped paste -- "
-        "read it via the AGENT_ENV + sed shape instead (see OPERATE.md Phase 9 "
+        "read it via the AGENT_ENV + read_env_key.py shape instead (see OPERATE.md Phase 9 "
         "/ Upgrade for the pattern), never `. file` (executes it) and never "
         "cat/grep it (fact:1499)"
     )
 
 
-def test_agents_md_agent_token_reads_use_the_non_executing_sed_shape():
-    """Positive pin: both surviving AGENT_TOKEN reads (Phase 9, Upgrade) use
-    the `sed -n 's/^AGENT_TOKEN=//p' "$AGENT_ENV"` shape -- never `. file`
-    (which EXECUTES the env file as shell) and never cat/grep the file
+def test_agents_md_agent_token_reads_use_the_non_executing_reader_shape():
+    """Positive pin: both surviving AGENT_TOKEN reads (Phase 9, Upgrade) go
+    through `read_env_key.py`, which takes the line the client takes -- never
+    `. file` (which EXECUTES the env file as shell) and never cat/grep the file
     (which would put the raw value in a tool-call transcript)."""
     agents_md = _read("OPERATE.md")
     occurrences = re.findall(
-        r"""AGENT_TOKEN=\$\(sed -n 's/\^AGENT_TOKEN=//p' "\$AGENT_ENV" \| head -1\); export AGENT_TOKEN""",
+        r"""AGENT_TOKEN=\$\(python3 shared-memory/scripts/read_env_key\.py "\$AGENT_ENV" AGENT_TOKEN\); export AGENT_TOKEN""",
         agents_md,
     )
     # Fix round finding 11 (QA LOW): a count pin (`== 2`) fails a
@@ -324,7 +324,7 @@ def test_agents_md_agent_token_reads_use_the_non_executing_sed_shape():
     # pin only needs to confirm the two KNOWN sites (Phase 9, Upgrade)
     # still use it, not that nothing else ever will.
     assert len(occurrences) >= 2, (
-        f"expected at least 2 AGENT_ENV/sed-shaped AGENT_TOKEN reads (Phase 9 + "
+        f"expected at least 2 AGENT_ENV/read_env_key.py-shaped AGENT_TOKEN reads (Phase 9 + "
         f"Upgrade), found {len(occurrences)}"
     )
     assert not re.search(r"^\s*\.\s+\$?\{?AGENT_ENV\}?\s*$", agents_md, re.M), (

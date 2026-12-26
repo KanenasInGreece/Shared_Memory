@@ -5699,7 +5699,7 @@ class MemoryCoordinator:
         waiters.add(woken)
         try:
             try:
-                async with asyncio.timeout(CONSISTENCY_TIMEOUT):
+                async with asyncio.timeout(CONSISTENCY_TIMEOUT) as deadline:
                     while True:
                         woken.clear()
                         status = await self._outbox_status(pg_id)
@@ -5707,6 +5707,8 @@ class MemoryCoordinator:
                             return status
                         await woken.wait()
             except TimeoutError:
+                if not deadline.expired():
+                    raise   # a pool acquire timed out, which is not the consistency deadline
                 # Another process can change the row without waking us.
                 return await self._outbox_status(pg_id) or "timeout"
         finally:

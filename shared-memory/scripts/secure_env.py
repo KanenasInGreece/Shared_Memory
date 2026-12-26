@@ -154,7 +154,7 @@ def _env_lines(content: str) -> "Iterator[tuple[int, str, str]]":
 def read_env_value(
     env_path: "Path | str | None", key: str, default: "str | None" = None
 ) -> "str | None":
-    """The parsed value of `key` in the .env file; the last definition wins."""
+    """The parsed value of `key` in the .env file; a repeated key, in any casing, yields its last line's value."""
     p = _select_env_file() if env_path is None else Path(env_path)
     if p is None or not p.is_file():
         return default
@@ -351,6 +351,14 @@ def backend_credential_reason(token_env: str) -> "str | None":
 _UNPARSED = object()
 
 
+def _one_name_per_key(keys: "list[str]") -> "dict[str, str]":
+    """Normalised key -> the one name to set it under: as written, or upper case when casings differ."""
+    spellings: dict[str, set[str]] = {}
+    for key in keys:
+        spellings.setdefault(_normalize_key(key), set()).add(key)
+    return {norm: next(iter(seen)) if len(seen) == 1 else norm for norm, seen in spellings.items()}
+
+
 def read_env_file(env_path: "Path | None") -> "dict[str, str]":
     """Pairs from one env file; a repeated key, in any casing, carries its last line's value.
     Does not write os.environ or the secret store.
@@ -362,7 +370,7 @@ def read_env_file(env_path: "Path | None") -> "dict[str, str]":
     pairs = [(key, _strip_balanced_quotes(value.strip()))
              for _, key, value in _env_lines(env_path.read_text())]
     last = {_normalize_key(key): value for key, value in pairs}
-    return {key: last[_normalize_key(key)] for key, _ in pairs}
+    return {name: last[norm] for norm, name in _one_name_per_key([key for key, _ in pairs]).items()}
 
 
 _TEMPLATE_KEY = re.compile(r"\s*#?\s*(?:export\s+)?([A-Z][A-Z0-9_]*)=")
@@ -924,9 +932,9 @@ def load_split_env() -> None:
     _dynamic_secret_names.update(_token_env_names(llm_json))
 
     # Config keeps the operator's spelling in os.environ. Secrets skip this path entirely.
-    for key, _ in raw_pairs:
-        if not is_secret_key(key) and _normalize_key(key) not in _unexported_names:
-            os.environ.setdefault(key, file_values[_normalize_key(key)])
+    for norm, name in _one_name_per_key([key for key, _ in raw_pairs]).items():
+        if not is_secret_key(norm) and norm not in _unexported_names:
+            os.environ.setdefault(name, file_values[norm])
 
     # Includes names that exist only as a _FILE pointer or a credentials-directory entry. Without those, a present file resolved to None.
     candidate_secret_keys = (

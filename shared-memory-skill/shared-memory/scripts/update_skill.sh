@@ -146,7 +146,7 @@ if [ -n "$ENV_EXAMPLE_STAGE" ] && [ -f "$ENV_FILE" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
         key="$(echo "$line" | sed -n 's/^#\{0,1\}[[:space:]]*\([A-Z_][A-Z0-9_]*\)=.*/\1/p')"
         [ -z "$key" ] && continue
-        if ! grep -q "^#\{0,1\}[[:space:]]*${key}=" "$ENV_FILE" 2>/dev/null; then
+        if ! grep -qiE "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?${key}=" "$ENV_FILE" 2>/dev/null; then
             printf '\n%s\n' "$line" >> "$ENV_FILE"
             echo "  + added new .env key: $key (see .env for its default/comment)"
             added=$((added + 1))

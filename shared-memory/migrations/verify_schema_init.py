@@ -125,8 +125,12 @@ def _load_env() -> None:
             pairs.append((key, val.strip()))
         # A repeated key takes its last line. The exported environment still wins.
         last = {key.upper(): val for key, val in pairs}
+        names = {}
         for key, _ in pairs:
-            os.environ.setdefault(key, last[key.upper()])
+            # Two casings of one key are set once, under the upper-case name.
+            names[key.upper()] = key if names.get(key.upper(), key) == key else key.upper()
+        for norm, name in names.items():
+            os.environ.setdefault(name, last[norm])
 
 def _dsn(dbname: str) -> str:
     user = os.environ.get("PG_USER", "postgres")

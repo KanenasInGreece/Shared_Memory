@@ -207,6 +207,13 @@ def _mint_one() -> str:
     return f"tok_{secrets.token_urlsafe(24)}"
 
 
+def _assigns(line: str, key: str) -> bool:
+    """True when this .env line sets `key` in any spelling a reader accepts."""
+    name, sep, _ = line.strip().partition("=")
+    name = re.sub(r"^export\s+", "", name.strip(), flags=re.IGNORECASE)
+    return bool(sep) and name.upper() == key.upper()
+
+
 def _read_env_raw_value(env_path: str, key: str) -> "str | None":
     """Return the raw (unstripped-of-quotes, but whitespace-stripped) value
     of `key`'s last LIVE (non-comment) assignment in env_path, or None when the
@@ -218,16 +225,11 @@ def _read_env_raw_value(env_path: str, key: str) -> "str | None":
     from an absent line, by design — both mean "nothing registered yet"."""
     if not env_path or not os.path.isfile(env_path):
         return None
-    target = key.upper()
     value = None
     with open(env_path) as f:
         for line in f:
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, _, v = line.partition("=")
-            if re.sub(r"^export\s+", "", k.strip(), flags=re.IGNORECASE).upper() == target:
-                value = v.strip()
+            if _assigns(line, key):
+                value = line.strip().partition("=")[2].strip()
     return value
 
 
@@ -612,7 +614,7 @@ def _write_agent_token_file(path: str, token: str) -> bool:
                 raise
             with os.fdopen(read_fd) as f:
                 for line in f:
-                    if line.startswith("AGENT_TOKEN="):
+                    if _assigns(line, "AGENT_TOKEN"):
                         continue
                     lines.append(line.rstrip("\n"))
         lines.append(f"AGENT_TOKEN={token}")
@@ -1126,11 +1128,18 @@ def convert_digests(env_path: str) -> int:
     out_lines: list[str] = []
     converted: list[tuple[str, str]] = []
     found = False
+    numbers = [str(n) for n, line in enumerate(lines, 1) if _assigns(line, "AGENT_TOKENS")]
+    if len(numbers) > 1:
+        # Each line may hold agents the other lacks, so neither is dropped here.
+        print(f"✗ AGENT_TOKENS is set on lines {', '.join(numbers)} of {env_path} — "
+              "repeated lines are not supported. Merge them into one line and "
+              "re-run; nothing was written.", file=sys.stderr)
+        return 1
     for line in lines:
         stripped = line.strip()
-        if stripped.startswith("AGENT_TOKENS="):
+        if _assigns(line, "AGENT_TOKENS"):
             found = True
-            raw = stripped[len("AGENT_TOKENS="):]
+            raw = stripped.partition("=")[2].strip()
             new_pairs = []
             for pair in raw.split(","):
                 pair = pair.strip()

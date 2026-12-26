@@ -237,11 +237,12 @@ fi
 json_array=$(printf '%s\n' "${entries[@]}" | jq -s -c '.')
 
 # awk, not sed: the JSON contains slashes and quotes. umask 077 makes the temp file 600 from the first byte; chmod after the write used to leave every secret at 0644, and a failed chmod must abort before mv.
-if grep -q '^LLM_BACKENDS_JSON=' "$ENV_FILE"; then
+# Every spelling a reader accepts becomes one line, or the write would leave a repeated key.
+if grep -qiE '^[[:space:]]*(export[[:space:]]+)?LLM_BACKENDS_JSON=' "$ENV_FILE"; then
     (
       umask 077
       awk -v new="LLM_BACKENDS_JSON=$json_array" '
-          /^LLM_BACKENDS_JSON=/ { print new; next }
+          tolower($0) ~ /^[[:space:]]*(export[[:space:]]+)?llm_backends_json=/ { if (!done) print new; done = 1; next }
           { print }
       ' "$ENV_FILE" > "$ENV_FILE.tmp"
     )

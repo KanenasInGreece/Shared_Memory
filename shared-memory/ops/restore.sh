@@ -54,10 +54,11 @@ load_env() {
       key = substr($0, 1, index($0, "=") - 1)
       sub(/^[[:space:]]+/, "", key); sub(/[[:space:]]+$/, "", key)
       if (tolower(key) ~ /^export[[:space:]]/) { key = substr(key, 7); sub(/^[[:space:]]+/, "", key) }
-      if (!(key in seen)) { seen[key] = 1; order[++n] = key }
-      last[toupper(key)] = substr($0, index($0, "=") + 1)
+      u = toupper(key)
+      if (!(u in name)) { name[u] = key; order[++n] = u } else if (name[u] != key) mixed[u] = 1
+      last[u] = substr($0, index($0, "=") + 1)
     }
-    END { for (i = 1; i <= n; i++) print order[i] "=" last[toupper(order[i])] }
+    END { for (i = 1; i <= n; i++) { u = order[i]; print (u in mixed ? u : name[u]) "=" last[u] } }
   ' "$f")
 }
 
