@@ -13,8 +13,8 @@ This release changes no API: `API_VERSION` stays 7. Logs and error messages now 
 
 ### Fixed
 
-- A password that holds a space in a connection URL is now hidden, and so is one written as `password=` or as `user:password@host` without `://`. Some harmless text of the same shape is now hidden too. A few rare forms are still shown; the docstring of `scrub_url_credentials` in `log_hygiene.py` lists them.
-- The MCP server now creates its log files with owner-only permissions, and it tightens an existing log file the next time it writes to it.
+- A password that holds a space in a connection URL is now hidden, and so is one written as `password=` or as `user:password@host` without `://`. Some harmless text of the same shape is now hidden too. Some forms are still shown, such as a password in JSON or after `--password`, and a `token=` value; `scrub_url_credentials` in `shared-memory/scripts/log_hygiene.py` lists them.
+- The MCP server now creates its log files with owner-only permissions, and it makes an existing log file owner-only the next time it writes to it.
 - The operations README no longer tells you to write a provider key with `printf`, which leaves the key in your shell history.
 
 ### Security

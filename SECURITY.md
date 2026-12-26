@@ -75,7 +75,7 @@ PostgreSQL stays at 17.11 inside `pgvector/pgvector:0.8.6-pg17` and pgvector sta
 
 ### Dependency sweep (2026-12-26, v1.2.23)
 
-All 100 pinned Python packages (three locks plus the connector's inline block) were checked against OSV, which lists no advisory for them. `pip-audit` also reports none on the three locks. No lock or image pin changes. PostgreSQL 17.12 is in the rebuilt `pgvector/pgvector:0.8.7-pg17` tag, so a host that pulled the tag earlier runs 17.11 until it pulls again. **Open:** the llama.cpp server advisory GHSA-xwwf-6vcm-4m63 (CVE-2026-131837, high) is a use-after-free while the server goes to sleep when idle. The llama.cpp build in use does not contain the upstream fix (pull request 32133). The shipped compose files set no idle-sleep option and publish the port on loopback only. The vLLM image was not re-assessed.
+All 100 pinned Python packages in the three lock files and the MCP connector's inline dependency list were checked against the OSV vulnerability database, which lists no advisory for them. `pip-audit` also reports no advisory for the three lock files. No lock file or image pin was changed. PostgreSQL 17.12 is in the rebuilt `pgvector/pgvector:0.8.7-pg17` tag, so a host that pulled the tag earlier runs 17.11 until it pulls again. **Open:** the llama.cpp server advisory GHSA-xwwf-6vcm-4m63 (CVE-2026-131837, high severity) reports a use-after-free when an idle server goes to sleep. The llama.cpp build we run does not contain the upstream fix (pull request 32133). The shipped compose files set no idle-sleep option and publish the port on loopback only. The vLLM image was not re-assessed.
 
 ### Dependency sweep (2026-12-26, v1.2.22)
 
