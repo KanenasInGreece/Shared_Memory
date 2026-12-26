@@ -213,7 +213,7 @@ export NEO4J_HOST_DIR PG_DATA_DIR LLM_MODELS_DIR LLAMA_CPU_THREADS
     cp "$ENV_FILE" "$tmp"
     for k in NEO4J_HOST_DIR PG_DATA_DIR LLM_MODELS_DIR NEO4J_PASSWORD PG_PASSWORD LLAMA_CPU_THREADS; do
       inner="$(mktemp "${ENV_FILE}.XXXXXX")"
-      grep -viE "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?${k}=" "$tmp" > "$inner" || true
+      grep -viE "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?${k}[[:space:]]*=" "$tmp" > "$inner" || true
       printf '%s=%s\n' "$k" "${!k}" >> "$inner"
       mv "$inner" "$tmp"
     done
@@ -235,14 +235,14 @@ export NEO4J_HOST_DIR PG_DATA_DIR LLM_MODELS_DIR LLAMA_CPU_THREADS
 chmod 600 "$ENV_FILE"
 
 # A key counts as present in every spelling a reader accepts, so an append never creates a repeated line.
-_has_env_key() { grep -qiE "^[[:space:]]*(export[[:space:]]+)?($1)=" "$ENV_FILE"; }
+_has_env_key() { grep -qiE "^[[:space:]]*(export[[:space:]]+)?($1)[[:space:]]*=" "$ENV_FILE"; }
 
 # Those replica lines are commented out in the template, so the awk above cannot fill them. Append all four, plus GPU_RENDER_GID, only when an answer was gpu.
 if [ "$EMBEDDER_DEVICE" = "gpu" ] || [ "$RERANKER_DEVICE" = "gpu" ]; then
   if _has_env_key 'EMBEDDER_CPU_REPLICAS|EMBEDDER_GPU_REPLICAS|RERANKER_CPU_REPLICAS|RERANKER_GPU_REPLICAS|GPU_RENDER_GID'; then
     for k in EMBEDDER_CPU_REPLICAS EMBEDDER_GPU_REPLICAS RERANKER_CPU_REPLICAS RERANKER_GPU_REPLICAS GPU_RENDER_GID; do
       inner="$(mktemp "${ENV_FILE}.XXXXXX")"
-      grep -viE "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?${k}=" "$ENV_FILE" > "$inner" || true
+      grep -viE "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?${k}[[:space:]]*=" "$ENV_FILE" > "$inner" || true
       printf '%s=%s\n' "$k" "${!k}" >> "$inner"
       mv "$inner" "$ENV_FILE"
     done

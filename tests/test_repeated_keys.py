@@ -225,7 +225,7 @@ def _between(relpath, start, end):
 
 
 def _assignments(path, key):
-    pattern = re.compile(rf"\s*(export\s+)?{key}=", re.I)
+    pattern = re.compile(rf"\s*(export\s+)?{key}\s*=", re.I)
     return [line for line in path.read_text().splitlines() if pattern.match(line)]
 
 
@@ -310,11 +310,14 @@ def test_the_digest_conversion_refuses_two_registry_lines(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("force, text, refuses", [
-    (0, "AGENT_TOKENS=a:sha256:marker\nKEEP=1\n  export agent_tokens=b:sha256:marker\n", True),
-    (0, "AGENT_TOKENS=a:sha256:marker\nKEEP=1\nAGENT_TOKENS=\n", True),
-    (1, "AGENT_TOKENS=a:sha256:marker\nKEEP=1\nAGENT_TOKENS=\n", False),
-    (0, "# AGENT_TOKENS=\nAGENT_TOKENS=a:sha256:marker\n", False),
-    (0, "OTHER=1\n", False),
+    (0, "AGENT_TOKENS=a:sha256:marker\nKEEP=1\n  export agent_tokens = b:sha256:marker\n", "AGENT_TOKENS"),
+    (0, "AGENT_TOKENS=a:sha256:marker\nKEEP=1\nAGENT_TOKENS=\n", "AGENT_TOKENS"),
+    (1, "AGENT_TOKENS=a:sha256:marker\nKEEP=1\nAGENT_TOKENS=\n", None),
+    (0, "AGENT_ROLES=marker:read\nKEEP=1\nagent_roles = marker:full\n", "AGENT_ROLES"),
+    (1, "AGENT_ROLES=marker:read\nKEEP=1\nAGENT_ROLES=marker:full\n", "AGENT_ROLES"),
+    (1, "AGENT_INSTALLS=a:/marker\nKEEP=1\nexport AGENT_INSTALLS=b:/marker\n", "AGENT_INSTALLS"),
+    (0, "# AGENT_TOKENS=\nAGENT_TOKENS=a:sha256:marker\nAGENT_ROLES=a:read\n", None),
+    (0, "OTHER=1\n", None),
 ])
 def test_the_registry_is_not_rewritten_from_two_lines(force, text, refuses, tmp_path):
     """Only the guard's own lines run. bootstrap_tokens.sh is never executed (fact:1471)."""
@@ -329,7 +332,7 @@ def test_the_registry_is_not_rewritten_from_two_lines(force, text, refuses, tmp_
     assert env.read_text() == text
     if refuses:
         assert proc.returncode == 1, proc.stderr
-        assert "lines 1, 3 of" in proc.stdout
+        assert f"{refuses} is set on lines 1, 3 of" in proc.stdout
         assert "marker" not in proc.stdout
     else:
         assert (proc.returncode, proc.stdout) == (0, "passed\n"), proc.stderr
@@ -338,3 +341,103 @@ def test_the_registry_is_not_rewritten_from_two_lines(force, text, refuses, tmp_
 def test_the_two_line_guard_comes_before_every_mint():
     source = (_ROOT / "shared-memory" / "scripts" / "bootstrap_tokens.sh").read_text()
     assert source.index("# Each line may hold agents") < source.index('out="$(cd "$REPO_ROOT"')
+
+
+# ── Every shell matcher, against every spelling a Python reader accepts ────
+
+_SPELLINGS = [
+    "{key}=v", "export {key}=v", "{lower}=v", "  {key}=v", "{key} = v",
+    "\texport {lower}\t=\tv",
+]
+# Patterns that read something other than an operator's env file.
+# In order: the mint's output, the installer's template, .env.example, compose YAML, version strings, systemd.
+_NOT_ENV_LINES = ('<<<"$out"', 'put("', '"$line" | sed', "POSTGRES_DB", "VERSION",
+                  "RestartPreventExitStatus")
+_PATTERN = re.compile(r"""(["'])((?:s/)?\^[^"'\n]*=[^"'\n]*)\1|/(\^[^/\n]*=)/""")
+
+
+def _shell_matchers():
+    """(where, pattern, grep flags or awk) for each env-line pattern in a shipped script."""
+    found = []
+    scripts = sorted((_ROOT / "shared-memory").rglob("*.sh")) + sorted(
+        (_ROOT / "shared-memory-skill").rglob("*.sh"))
+    for script in scripts:
+        for number, line in enumerate(script.read_text().splitlines(), 1):
+            if line.lstrip().startswith("#") or any(mark in line for mark in _NOT_ENV_LINES):
+                continue
+            for match in _PATTERN.finditer(line):
+                pattern = match.group(2) or match.group(3)
+                if match.group(3):
+                    tool = "awk-lower" if "tolower($0)" in line else "awk"
+                else:
+                    flags = re.search(r"grep\s+-([a-zA-Z]+)", line)
+                    tool = "-iE" if flags and "i" in flags.group(1) else "-E"
+                where = f"{script.relative_to(_ROOT)}:{number}"
+                found.append(pytest.param(pattern, tool, id=where))
+    return found
+
+
+def test_the_shell_matchers_are_found():
+    """A change of shell style must not leave the table below with nothing to check."""
+    assert len(_shell_matchers()) >= 12
+
+
+@pytest.mark.parametrize("pattern, tool", _shell_matchers())
+def test_every_shell_matcher_takes_every_spelling(pattern, tool):
+    named = re.search(r"(AGENT_TOKENS|AGENT_TOKEN|AGENT_INSTALLS|LLM_BACKENDS_JSON)", pattern, re.I)
+    key = named.group(1).upper() if named else "AGENT_ROLES"
+    # The shell variable the script fills in with the key.
+    pattern = re.sub(r"\$\{(key|k|_key)\}|\$[12]", key, pattern)
+    for spelling in _SPELLINGS:
+        line = spelling.format(key=key, lower=key.lower())
+        if tool.startswith("awk"):
+            text = "tolower($0)" if tool == "awk-lower" else "$0"
+            command = ["awk", f"{text} ~ /{pattern}/ {{ found = 1 }} END {{ exit !found }}"]
+        else:
+            command = ["grep", tool, "-q", "--", pattern]
+        proc = subprocess.run(command, input=line + "\n", capture_output=True, text=True, timeout=30)
+        assert proc.returncode == 0, f"{pattern!r} misses {line!r} {proc.stderr}"
+
+
+# ── The value taken from a matched line ignores the space around "=" ───────
+
+
+@pytest.mark.parametrize("script", ["backup.sh", "restore.sh"])
+@pytest.mark.parametrize("spelling", _SPELLINGS)
+def test_backup_and_restore_read_every_spelling(script, spelling, tmp_path):
+    source = (_ROOT / "shared-memory" / "ops" / script).read_text()
+    function = re.search(r"^load_env\(\) \{\n.*?^\}", source, re.M | re.S).group(0)
+    env = tmp_path / ".env"
+    env.write_text(spelling.format(key="PROBE_SETTING", lower="probe_setting") + "\n")
+    name = "probe_setting" if "{lower}" in spelling else "PROBE_SETTING"
+    assert _bash(f'{function}\nload_env "{env}"\nprintf "%s" "${name}"') == "v"
+
+
+def test_the_uninstaller_reads_a_spaced_value(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text('  export backup_dir = "/srv/b" \n')
+    function = _between("shared-memory/scripts/uninstall_framework.sh", "env_get() {", "\n}\n") + "\n}"
+    assert _bash(f'ENV_FILE="{env}"\n{function}\nenv_get BACKUP_DIR') == "/srv/b"
+
+
+@pytest.mark.parametrize("copy", ["shared-memory", "shared-memory-skill/shared-memory"])
+def test_a_spaced_placeholder_token_is_still_reported(copy, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("AGENT_TOKEN = tok_change_me_abc123\n")
+    block = _between(f"{copy}/scripts/update_skill.sh",
+                     "# A repeated key takes its last line", '    echo "✓ AGENT_TOKEN is set."')
+    out = _bash(f'ENV_FILE="{env}"\n{block}    :\nfi')
+    assert "still the placeholder" in out
+
+
+@pytest.mark.parametrize("text, refuses", [
+    ("AGENT_TOKENS = a:sha256:1\n", True), ("AGENT_TOKENS =   \n", False),
+])
+def test_the_mint_refusal_reads_a_spaced_value(text, refuses, tmp_path):
+    """Only the guard's own lines run. bootstrap_tokens.sh is never executed (fact:1471)."""
+    env = tmp_path / ".env"
+    env.write_text(text)
+    guard = _between("shared-memory/scripts/bootstrap_tokens.sh",
+                     "# Judged on the line the readers take", "\n    ylw ")
+    out = _bash(f'ENV_FILE="{env}"\nforce=0\n{guard}\n    echo refused\nfi')
+    assert (out == "refused\n") is refuses

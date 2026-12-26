@@ -62,7 +62,7 @@ replace_registry_lines() {
         [[ -z "$value_line" ]] && continue
         local inner; inner="$(mktemp "${ENV_FILE}.XXXXXX")"
         _CLEANUP_PATHS+=("$inner")
-        grep -viE "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?${key}=" "$tmp" > "$inner" || true
+        grep -viE "^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=" "$tmp" > "$inner" || true
         printf '%s\n' "$value_line" >> "$inner"
         mv "$inner" "$tmp"
     done
@@ -132,13 +132,17 @@ if command -v flock >/dev/null 2>&1; then
     }
 fi
 
-# Each line may hold agents the other lacks, and a rewrite keeps one. --force replaces the whole registry on purpose.
-_token_lines="$(grep -niE '^[[:space:]]*(export[[:space:]]+)?AGENT_TOKENS=' "$ENV_FILE" | cut -d: -f1 | paste -sd, - | sed 's/,/, /g' || true)"
-if [[ "$_token_lines" == *,* && "$force" -eq 0 ]]; then
-    red "✗ AGENT_TOKENS is set on lines $_token_lines of $ENV_FILE — repeated lines are not supported."
-    red "  Merge them into one line and re-run; nothing was written."
-    exit 1
-fi
+# Each line may hold agents the other lacks, and a rewrite keeps one. --force replaces AGENT_TOKENS on purpose;
+# roles and install paths are merged, not replaced, so it does not excuse a repeat of those.
+for _key in AGENT_TOKENS AGENT_ROLES AGENT_INSTALLS; do
+    [[ "$_key" == "AGENT_TOKENS" && "$force" -eq 1 ]] && continue
+    _key_lines="$(grep -niE "^[[:space:]]*(export[[:space:]]+)?${_key}[[:space:]]*=" "$ENV_FILE" | cut -d: -f1 | paste -sd, - | sed 's/,/, /g' || true)"
+    if [[ "$_key_lines" == *,* ]]; then
+        red "✗ $_key is set on lines $_key_lines of $ENV_FILE — repeated lines are not supported."
+        red "  Merge them into one line and re-run; nothing was written."
+        exit 1
+    fi
+done
 
 # Name a missing uv before the mint starts, instead of a bare "command not found" halfway through.
 command -v uv >/dev/null 2>&1 || { red "✗ uv not found on PATH — install uv first (preflight.sh checks this)."; exit 1; }
@@ -205,8 +209,8 @@ fi
 # Bulk mint: the whole roster, for a first bootstrap or a deliberate rotation.
 # Never silently overwrite a live token registry.
 # Judged on the line the readers take: the last one, in any spelling.
-_live_tokens="$(grep -iE '^[[:space:]]*(export[[:space:]]+)?AGENT_TOKENS=' "$ENV_FILE" | tail -n1 || true)"
-if [[ -n "${_live_tokens#*=}" && "$force" -eq 0 ]]; then
+_live_tokens="$(grep -iE '^[[:space:]]*(export[[:space:]]+)?AGENT_TOKENS[[:space:]]*=' "$ENV_FILE" | tail -n1 || true)"
+if [[ "${_live_tokens#*=}" =~ [^[:space:]] && "$force" -eq 0 ]]; then
     ylw "AGENT_TOKENS is already set in $ENV_FILE — refusing to regenerate."
     ylw "Minting new tokens would break every agent that holds a current token."
     ylw "To add ONE new agent without touching anyone else: bootstrap_tokens.sh --add <name>"

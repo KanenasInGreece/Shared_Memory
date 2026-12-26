@@ -59,8 +59,10 @@ esac
 env_get() {
     local key="$1" line
     [[ -f "$ENV_FILE" ]] || return 0
-    line="$(grep -iE "^[[:space:]]*(export[[:space:]]+)?${key}=" "$ENV_FILE" | tail -1)" || true
-    [[ -n "$line" ]] && printf '%s' "${line#*=}" | tr -d '"'"'"''
+    line="$(grep -iE "^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=" "$ENV_FILE" | tail -1)" || true
+    local val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"; val="${val%"${val##*[![:space:]]}"}"
+    [[ -n "$line" ]] && printf '%s' "$val" | tr -d '"'"'"''
 }
 
 NEO4J_HOST_DIR="$(env_get NEO4J_HOST_DIR)"
@@ -74,7 +76,7 @@ DROP_IN="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/${GATEWAY_UNIT}.d/restar
 # Prefer AGENT_INSTALLS, because a path is this host's own fact. The historical four are added only when they exist.
 # Entries are name:path or name:kind:path. Stripping only the name turned an mcp path into a directory literally named mcp:.
 mapfile -t _registry_entries < <(
-    grep -iE '^[[:space:]]*(export[[:space:]]+)?AGENT_INSTALLS=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- \
+    grep -iE '^[[:space:]]*(export[[:space:]]+)?AGENT_INSTALLS[[:space:]]*=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- \
     | tr ',' '\n' | sed -n 's/^[[:space:]]*[^:]*:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p')
 _registry_dirs=(); _registry_kinds=()
 for _e in ${_registry_entries[@]+"${_registry_entries[@]}"}; do
