@@ -166,21 +166,34 @@ class AsyncLineWriter:
 
 _URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 
-# The three patterns below catch secrets that _URL_RE cannot see (fact:4101).
+# The patterns below catch secrets that _URL_RE cannot see (fact:4101).
 
 # Userinfo whose password holds whitespace, where _URL_RE stops short. The
+# password's first whitespace-free run must hold no "@", so a complete credential
+# URL never matches and the text after it is kept; the user may hold "@". The
 # lookaheads spare ordinary error lines: a dotted or localhost name before ": ",
-# a "user@host:port" followed by text, and "host:port text". A user containing
-# "[" is excluded so an IPv6 host and port are never read as user and password.
-# The host after "@" may be empty, as in libpq Unix-socket URIs.
+# and "host:port text", also when punctuation or Markdown closes the port. A user
+# containing "[" is excluded so an IPv6 host and port are never read as user and
+# password. The host after "@" may be empty, as in libpq Unix-socket URIs.
 _SPACED_USERINFO_RE = re.compile(
     r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)"
-    r"(?!(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|localhost):[ \t])"
-    r"(?![^\s@/?#]*@(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):\d{1,5}"
-    r"""(?:[/?#]\S*)?[,;:.)\]}>'\"]*[ \t])"""
-    r"""[^\s:/?#\[]*:(?!\d+(?:[/?#,;.:)\]}>'"\\]\S*)?[ \t])"""
-    r"\S*[^\S\r\n][^\r\n]*@(?=[A-Za-z0-9_\[/?]|:\d|%[0-9A-Fa-f]{2})"
+    r"(?!(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|localhost):[^\S\r\n])"
+    r"""[^\s:/?#\[]*:(?!\d+(?:[/?#,;.:)\]}>'"\\`*|]\S*)?[^\S\r\n])"""
+    r"[^\s@]*[^\S\r\n][^\r\n]*@(?=[A-Za-z0-9_\[/?]|:\d|%[0-9A-Fa-f]{2})"
 )
+
+_LINE_RE = re.compile(r"[^\r\n]+")
+
+
+def _scrub_spaced(m: "re.Match") -> str:
+    # Nothing after a line's last "@" can match, and scanning it is quadratic.
+    line = m.group(0)
+    end = line.rfind("@")
+    if end < 0:
+        return line
+    end += 4  # the host lookahead reads up to three characters past "@"
+    return _SPACED_USERINFO_RE.sub(r"\g<scheme>", line[:end]) + line[end:]
+
 
 # libpq keyword form. "==" is a comparison, not an assignment. The lookahead
 # keeps a second pass from reading its own placeholder, plus whatever followed a
@@ -269,31 +282,39 @@ def scrub_url_credentials(text: str) -> str:
     widen `_URL_RE`: a wider match redacts more surrounding text.
 
     The spaced-userinfo pass runs first, because the URL pass would cut such a
-    URL at the space. It reaches to the last `@` on the line that a host, or a
-    socket URI's empty host, follows, so ordinary text before a later `@` can
-    be lost with it. A quoted `password=` value holding whitespace is replaced
-    next, for the same reason. Other values wait until after the URL pass, so
-    that it cannot consume an `@` that makes the URL pass redact a whole match.
+    URL at the space. It fires only when the password's first word, after the
+    user's `:`, holds no `@`, so a complete credential URL is left to the URL
+    pass. It reaches to the last `@` on the line that a host, or a socket URI's
+    empty host, follows, so ordinary text before a later `@` can be lost with
+    it. A quoted `password=` value holding whitespace is replaced next, because
+    the URL pass would cut it too. Other values wait until after the URL pass,
+    so that it cannot consume an `@` that makes the URL pass redact a whole
+    match.
 
     Still shown:
     - a CR or LF inside a password;
     - in a URL, a password with whitespace whose first word is digits, alone or
       followed by punctuation or a path (it reads as a port);
-    - a spaced password whose first word looks like `@host:port`, or one that
-      starts with a space under a dotted or `localhost` user name;
+    - a spaced password whose first word contains `@` (`u:ab@cd ef@h`), or one
+      that starts with a space under a dotted or `localhost` user name;
     - a spaced password under a user name holding a space, `/`, `?`, `#` or `[`;
-    - a URL whose scheme contains `_` with no letter after the last one;
+    - a spaced URL password with nothing after its closing `@`;
+    - a spaced password in a URL whose scheme has no letter after its last `_`;
+    - the rest of a URL query value after whitespace;
     - non-ASCII user or host starts;
     - `"password": "x"` (JSON), `password: x`, `pwd=`, `--password x`, and
       other keys such as `token=`;
     - the rest of an unquoted `password=` value after a space or `;`, or of a
       quoted one with no closing quote or with doubled-quote escapes;
+    - a `password=` value quoted with backslash-escaped quotes
+      (`password=\\"a b\\"`);
     - a `password=` value starting with `=` (it reads as a comparison);
     - text glued after `<redacted>` or after a closing quote;
     - a bare `user:password@host` whose password holds whitespace or a quote,
       or starts with digits then `/`, `?`, `#`, `,` or `;`, or whose user is
       empty (`:pw@host`), is `mailto`, or follows `/`, `:`, `@`, `.`, `-`, `+`,
-      `%` or `\\`.
+      `%` or `\\`;
+    - a bare user ending in `$` or another character outside `A-Za-z0-9._%+-`.
 
     Over-redacted: in `password= host=x` the next keyword is read as the value
     and hidden.
@@ -309,9 +330,7 @@ def scrub_url_credentials(text: str) -> str:
             return f"{scheme}://{netloc}{parsed.path}"
         except Exception:
             return "<url-redacted>"
-    # Without an "@" there is no userinfo, and the pattern is costly to try.
-    if "@" in text:
-        text = _SPACED_USERINFO_RE.sub(r"\g<scheme>", text)
+    text = _LINE_RE.sub(_scrub_spaced, text)
     text = _SPACED_PASSWORD_KEYWORD_RE.sub(r"\g<key><redacted>", text)
     text = _URL_RE.sub(_scrub, text)
     text = _PASSWORD_KEYWORD_RE.sub(r"\g<key><redacted>", text)

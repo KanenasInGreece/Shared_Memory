@@ -437,8 +437,12 @@ def test_ordinary_url_with_query_and_no_at_keeps_scheme_host_path():
     ("postgresql://agent-x:fake pass@db.example.org/project-a down",
      "postgresql://db.example.org/project-a down"),
     ("bolt://agent-x:fake\tpass@[::1]:7687", "bolt://[::1]:7687"),
-    ("redis://agent-x:fake@pa ss@cache.example.org",
-     "redis://cache.example.org"),
+    # Complete credential URLs followed by text that holds a later "@" or URL.
+    ("postgresql://agent-x:secretpw@db.example.org/project-a failed; "
+     "notify ops@example.org",
+     "postgresql://db.example.org/project-a failed; notify ops@example.org"),
+    ("postgresql://u:pw@db.example.org/a to postgresql://u:pw@db2.example.org/b",
+     "postgresql://db.example.org/a to postgresql://db2.example.org/b"),
     ("password=FAKEpw host=db", "password=<redacted> host=db"),
     ("PG_PASSWORD = 'FAKE pw' next", "PG_PASSWORD = <redacted> next"),
     (r'Passwd="FAKE \" pw" next', "Passwd=<redacted> next"),
@@ -493,21 +497,40 @@ def test_secret_forms_without_a_plain_url_are_redacted(raw, expected):
     "host:8070,bob@x.org",
     "password==stored",
     "password == 'abc'",
+    "Check `http://localhost:8080` and notify bob@example.org",
+    "See **http://localhost:8080** (cc @alice)",
+    "http://localhost:8070\xa0failed for bob@example.org",
 ])
 def test_harmless_lines_are_returned_unchanged(text):
     lh = _load()
     assert lh.scrub_url_credentials(text) == text
 
 
-@pytest.mark.parametrize("unit", ["a:b,", "x://"])
-def test_scrub_time_grows_linearly_with_input_size(unit):
+def test_spaced_password_with_at_in_its_first_word_is_a_known_gap():
+    """A password whose first word holds "@" reads as a complete credential URL, so
+    only the part before the space is scrubbed. The docstring lists this as still
+    shown.
+    """
+    lh = _load()
+    out = lh.scrub_url_credentials("redis://agent-x:fake@pa ss@cache.example.org")
+    assert out == "redis://pa ss@cache.example.org"
+    assert lh.scrub_url_credentials(out) == out
+
+
+@pytest.mark.parametrize("prefix, unit", [
+    ("", "a:b,"),
+    ("", "x://"),
+    # An early "@", then many candidate starts with no later "@".
+    ("bob@x.org ", "redis://user:pass "),
+])
+def test_scrub_time_grows_linearly_with_input_size(prefix, unit):
     """The gateway scrubs whole model output on the event loop. Eight times the
     input costs about 8x when linear and about 64x when quadratic.
     """
     lh = _load()
 
     def _best(n):
-        text = unit * n
+        text = prefix + unit * n
         timings = []
         for _ in range(5):
             start = time.perf_counter()

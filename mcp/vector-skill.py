@@ -399,7 +399,8 @@ def _append_line(path: str, line: str) -> None:
         with os.fdopen(fd, "a") as f:
             try:
                 os.fchmod(fd, 0o600)
-            except OSError:
+            # Windows has no os.fchmod before Python 3.13; the line is still written.
+            except (OSError, AttributeError):
                 pass
             f.write(line)
     except OSError as e:
