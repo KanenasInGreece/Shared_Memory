@@ -502,6 +502,10 @@ def test_secret_forms_without_a_plain_url_are_redacted(raw, expected):
     "http://localhost:8070\xa0failed for bob@example.org",
     '{"url":"https://api.example.com","msg":"request failed","user":"bob@example.org"}',
     "hosts=https://a.example.com,https://b.example.com failed; notify ops@example.org",
+    "Request failed (https://api.example.com): timeout, notify ops@example.org",
+    "See [docs](https://api.example.com): review this (cc @alice)",
+    "Check **https://api.example.com**: timeout (cc @alice)",
+    "src=https://a.example.com&dst=https://b.example.com failed; notify ops@example.org",
 ])
 def test_harmless_lines_are_returned_unchanged(text):
     lh = _load()

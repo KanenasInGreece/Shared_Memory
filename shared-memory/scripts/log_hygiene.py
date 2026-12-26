@@ -172,16 +172,16 @@ _URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 # password's first whitespace-free run must hold no "@", so a complete credential
 # URL never matches and the text after it is kept; the user may hold "@". The
 # lookaheads spare ordinary error lines: a dotted or localhost name before ": ",
-# and "host:port text", also when punctuation or Markdown closes the port. A user
-# stops at a delimiter, so compact JSON and comma-separated URL lists are not read
-# as one URL, and at "[", so an IPv6 host and port are never read as user and
-# password. The host after "@" may be empty, as in libpq Unix-socket URIs.
+# and "host:port text", also when punctuation or Markdown closes the port. The user
+# name, which may be empty, is an allowlist of characters: any other character
+# means the text is prose or markup, not a user name. The host after "@" may be
+# empty, as in libpq Unix-socket URIs.
 _SPACED_HOST_AT = r"@(?=[A-Za-z0-9_\[/?]|:\d|%[0-9A-Fa-f]{2})"
 _SPACED_HOST_AT_RE = re.compile(_SPACED_HOST_AT)
 _SPACED_USERINFO_RE = re.compile(
     r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)"
     r"(?!(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|localhost):[^\S\r\n])"
-    r"""[^\s:/?#\[\]"'`,;{}<>|]*:(?!\d+(?:[/?#,;.:)\]}>'"\\`*|]\S*)?[^\S\r\n])"""
+    r"""[A-Za-z0-9._~%+@$\-]*:(?!\d+(?:[/?#,;.:)\]}>'"\\`*|]\S*)?[^\S\r\n])"""
     r"[^\s@]*[^\S\r\n][^\r\n]*" + _SPACED_HOST_AT
 )
 
@@ -302,10 +302,8 @@ def scrub_url_credentials(text: str) -> str:
       followed by punctuation or a path (it reads as a port);
     - a spaced password whose first word contains `@` (`u:ab@cd ef@h`), or one
       that starts with a space under a dotted or `localhost` user name;
-    - a spaced password under a user name holding a space, `/`, `?`, `#`, `[`
-      or `]`;
-    - a spaced password under a user name holding a quote, comma, semicolon,
-      brace, angle bracket or `|`;
+    - a spaced password under a user name holding any character outside
+      `A-Za-z0-9._~%+@$-`;
     - a spaced URL password with nothing after its closing `@`;
     - a spaced password in a URL whose scheme has no letter after its last `_`;
     - the rest of a URL query value after whitespace;
