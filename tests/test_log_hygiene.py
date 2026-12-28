@@ -12,6 +12,7 @@ import json
 import os
 import stat
 import sys
+import time
 
 import pytest
 
@@ -428,6 +429,124 @@ def test_ordinary_url_with_query_and_no_at_keeps_scheme_host_path():
     lh = _load()
     out = lh.scrub_url_credentials("http://files.example:8080/reports/today?limit=10")
     assert out == "http://files.example:8080/reports/today"
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("redis://:fake pass@cache.example.org:6379/0",
+     "redis://cache.example.org:6379/0"),
+    ("postgresql://agent-x:fake pass@db.example.org/project-a down",
+     "postgresql://db.example.org/project-a down"),
+    ("bolt://agent-x:fake\tpass@[::1]:7687", "bolt://[::1]:7687"),
+    # Complete credential URLs followed by text that holds a later "@" or URL.
+    ("postgresql://agent-x:secretpw@db.example.org/project-a failed; "
+     "notify ops@example.org",
+     "postgresql://db.example.org/project-a failed; notify ops@example.org"),
+    ("postgresql://u:pw@db.example.org/a to postgresql://u:pw@db2.example.org/b",
+     "postgresql://db.example.org/a to postgresql://db2.example.org/b"),
+    ("password=FAKEpw host=db", "password=<redacted> host=db"),
+    ("PG_PASSWORD = 'FAKE pw' next", "PG_PASSWORD = <redacted> next"),
+    (r'Passwd="FAKE \" pw" next', "Passwd=<redacted> next"),
+    ("password=FAKEpw;sslmode=require", "password=<redacted>;sslmode=require"),
+    ("auth agent-x:FAKEpw@db.example.org failed",
+     "auth <redacted>@db.example.org failed"),
+    ("dsn=agent-x:FAKE@pw@db.example.org", "dsn=<redacted>@db.example.org"),
+    # A user name containing "@".
+    ("postgresql://user@server:pa ss@db.example.org/x",
+     "postgresql://db.example.org/x"),
+    # Whitespace other than space and tab inside a password.
+    ("redis://agent-x:fake\xa0pass@cache.example.org",
+     "redis://cache.example.org"),
+    ("redis://agent-x:fake\x0cpass@cache.example.org",
+     "redis://cache.example.org"),
+    # libpq Unix-socket URIs, where no host name follows the "@".
+    ("postgresql://agent-x:fake pass@/project-a", "postgresql:///project-a"),
+    ("postgresql://agent-x:fake pass@:5433/project-a",
+     "postgresql://:5433/project-a"),
+    ("postgresql://agent-x:fake pass@?host=/var/run/postgresql",
+     "postgresql://"),
+    ("postgresql://agent-x:fake pass@%2Fvar%2Frun%2Fpostgresql/project-a",
+     "postgresql://%2Fvar%2Frun%2Fpostgresql/project-a"),
+    ("u:pw@sha1:3000", "<redacted>@sha1:3000"),
+    ('http://host/api?password="my secret"', "http://host/api"),
+    ("http://host/api#password='my secret'", "http://host/api"),
+    ('http://host/password="a b"?q=1', "http://host/password=<redacted>"),
+    ("http://host/api?password=a@b", "<url-redacted>"),
+])
+def test_secret_forms_without_a_plain_url_are_redacted(raw, expected):
+    lh = _load()
+    once = lh.scrub_url_credentials(raw)
+    assert once == expected
+    assert lh.scrub_url_credentials(once) == once
+
+
+@pytest.mark.parametrize("text", [
+    "http://localhost:8070 failed for bob@example.org",
+    "http://[::1]:8070 failed for bob@example.org",
+    "http://localhost:8070, then mail to bob@example.org",
+    "GET localhost:8070/users/bob@example.org",
+    "decision:4105 at 12:30",
+    "fact:4101",
+    "http://localhost:8888/health",
+    '  File "/opt/project-a/run.py", line 12, in main',
+    "agent-x:sha256:0123456789abcdef",
+    "image redis:7@sha256:0123456789abcdef",
+    "image registry.example.org/project-a/app:1.2@sha256:0123456789abcdef",
+    "bob@example.org",
+    "mailto:bob@example.org",
+    r'"http://localhost:8070\" failed for bob@example.org',
+    "host:8070,bob@x.org",
+    "password==stored",
+    "password == 'abc'",
+    "Check `http://localhost:8080` and notify bob@example.org",
+    "See **http://localhost:8080** (cc @alice)",
+    "http://localhost:8070\xa0failed for bob@example.org",
+    '{"url":"https://api.example.com","msg":"request failed","user":"bob@example.org"}',
+    "hosts=https://a.example.com,https://b.example.com failed; notify ops@example.org",
+    "Request failed (https://api.example.com): timeout, notify ops@example.org",
+    "See [docs](https://api.example.com): review this (cc @alice)",
+    "Check **https://api.example.com**: timeout (cc @alice)",
+    "src=https://a.example.com&dst=https://b.example.com failed; notify ops@example.org",
+])
+def test_harmless_lines_are_returned_unchanged(text):
+    lh = _load()
+    assert lh.scrub_url_credentials(text) == text
+
+
+def test_spaced_password_with_at_in_its_first_word_is_a_known_gap():
+    """A password whose first word holds "@" reads as a complete credential URL, so
+    only the part before the space is scrubbed. The docstring lists this as still
+    shown.
+    """
+    lh = _load()
+    out = lh.scrub_url_credentials("redis://agent-x:fake@pa ss@cache.example.org")
+    assert out == "redis://pa ss@cache.example.org"
+    assert lh.scrub_url_credentials(out) == out
+
+
+@pytest.mark.parametrize("prefix, unit, suffix", [
+    ("", "a:b,", ""),
+    ("", "x://", ""),
+    # An early "@", then many candidate starts with no later "@".
+    ("bob@x.org ", "redis://user:pass ", ""),
+    # The same, closed by a later "@" that no host follows.
+    ("bob@x.org ", "redis://user:pass ", " @"),
+])
+def test_scrub_time_grows_linearly_with_input_size(prefix, unit, suffix):
+    """The gateway scrubs whole model output on the event loop. Eight times the
+    input costs about 8x when linear and about 64x when quadratic.
+    """
+    lh = _load()
+
+    def _best(n):
+        text = prefix + unit * n + suffix
+        timings = []
+        for _ in range(5):
+            start = time.perf_counter()
+            lh.scrub_url_credentials(text)
+            timings.append(time.perf_counter() - start)
+        return min(timings)
+
+    assert _best(16000) < _best(2000) * 24
 
 
 def test_secure_path_uses_fchmod_not_a_separate_chmod_by_path(tmp_path):

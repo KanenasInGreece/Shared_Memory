@@ -236,7 +236,7 @@ AGENT_ID = os.environ.get("AGENT_ID", "vector_skill")
 # API_VERSION is the wire contract; bump only when shape, auth, routes, or a monitor
 # contract change breaks older clients. v6: entries carry text, text_is, full_record.
 API_VERSION = 7
-VERSION = "1.2.22"
+VERSION = "1.2.23"
 CLIENT_VERSION_HEADER = "X-SM-Api-Version"
 # Framework build, separate from api_version, so two clients on the same wire contract can still be counted apart in clients.versions_seen.
 CLIENT_BUILD_HEADER = "X-Shared-Memory-Client"
@@ -394,7 +394,14 @@ _LOG_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
 
 def _append_line(path: str, line: str) -> None:
     try:
-        with open(path, "a") as f:
+        # 0600 before the write, as logs carry agent activity (decision:327).
+        fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "a") as f:
+            try:
+                os.fchmod(fd, 0o600)
+            # Windows has no os.fchmod before Python 3.13; the line is still written.
+            except (OSError, AttributeError):
+                pass
             f.write(line)
     except OSError as e:
         print(f"[WARN] shared-memory: audit log unavailable ({e})", file=sys.stderr)
@@ -406,7 +413,7 @@ def _append_log(tool: str, min_level: int, event: str, data: dict, content: str 
         return
     log_dir = os.path.expanduser(os.environ.get("MEMORY_LOG_PATH", "~/.shared-memory/logs"))
     try:
-        os.makedirs(log_dir, exist_ok=True)
+        os.makedirs(log_dir, mode=0o700, exist_ok=True)
         entry = {"ts": datetime.now().isoformat(), "tool": tool, "event": event, **data}
         if log_level >= 4 and content is not None:
             entry["content"] = content

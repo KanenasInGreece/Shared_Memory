@@ -73,6 +73,10 @@ A crafted `Host` header containing `/`, `?`, or `#` causes Starlette to misparse
 
 PostgreSQL stays at 17.11 inside `pgvector/pgvector:0.8.6-pg17` and pgvector stays at 0.8.6, both still the current releases, and `pip-audit` reports no advisory on `requirements.lock`, `requirements-gateway.lock`, or `requirements-mcp.lock`, whose floors already match those pins. That held on 2026-09-23. The 2026-10-25 sweep below moves both images and the locks.
 
+### Dependency sweep (2026-12-26, v1.2.23)
+
+All 100 pinned Python packages in the three lock files and the MCP connector's inline dependency list were checked against the OSV vulnerability database, which lists no advisory for them. `pip-audit` also reports no advisory for the three lock files. No lock file or image pin was changed. PostgreSQL 17.12 is in the rebuilt `pgvector/pgvector:0.8.7-pg17` tag, so a host that pulled the tag earlier runs 17.11 until it pulls again. **Open:** the llama.cpp server advisory GHSA-xwwf-6vcm-4m63 (CVE-2026-131837, high severity) reports a use-after-free when an idle server goes to sleep. The llama.cpp build we run does not contain the upstream fix (pull request 32133). The shipped compose files set no idle-sleep option and publish the port on loopback only. The vLLM image was not re-assessed.
+
 ### Dependency sweep (2026-12-26, v1.2.22)
 
 All 100 pinned Python packages (three locks plus the connector's inline block) were checked against OSV, which lists no advisory for them. `pip-audit` also reports none on the three locks. No lock changes. The container images were not checked again: the check of 2026-12-22 below stands.

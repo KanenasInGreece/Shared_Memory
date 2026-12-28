@@ -7,6 +7,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.23] - 2026-12-26
+
+This release changes no API: `API_VERSION` stays 7. Logs and error messages now hide more forms of password, and the MCP server's log files are readable by their owner only.
+
+### Fixed
+
+- A password that holds a space in a connection URL is now hidden, and so is one written as `password=` or as `user:password@host` without `://`. Some harmless text of the same shape is now hidden too. Some forms are still shown, such as a password in JSON or after `--password`, and a `token=` value; `scrub_url_credentials` in `shared-memory/scripts/log_hygiene.py` lists them.
+- The MCP server now creates its log files with owner-only permissions, and it makes an existing log file owner-only the next time it writes to it.
+- The operations README no longer tells you to write a provider key with `printf`, which leaves the key in your shell history.
+
+### Security
+
+- Security dependencies were reviewed.
+
 ## [1.2.22] - 2026-12-26
 
 This release changes no API: `API_VERSION` stays 7. Two waits now wake on an event, and every script reads a repeated setting the same way. Before you update, run `check_config.py`: it names each setting that your env file holds more than once.
